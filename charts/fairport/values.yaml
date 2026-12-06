@@ -55,6 +55,16 @@ helmfile:
     atomic: true
     wait: true
     values: [ "helmfile-values.yaml.gotmpl" ]
+  - name: seaweedfs
+    installed: false
+    namespace: seaweedfs
+    createNamespace: true
+    chart: oci://ghcr.io/fairport-io/charts/seaweedfs
+    version: 0.1.0
+    atomic: true
+    wait: true
+    needs: [ "openebs/openebs" ]
+    values: [ "helmfile-values.yaml.gotmpl" ]
   ###########
   # Network #
   ###########
