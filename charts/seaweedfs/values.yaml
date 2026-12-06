@@ -1,0 +1,91 @@
+---
+seaweedfs:
+  enabled: true
+  fullnameOverride: seaweedfs
+  global:
+    seaweedfs:
+      createClusterRole: false
+      automountServiceAccountToken: false
+
+  master:
+    replicas: 3
+    defaultReplication: "001"
+    data:
+      type: persistentVolumeClaim
+      storageClass: openebs-hostpath
+    logs:
+      type: emptyDir
+
+  filer:
+    replicas: 1
+    defaultReplicaPlacement: "001"
+    encryptVolumeData: true
+    data:
+      type: persistentVolumeClaim
+      size: 10Gi
+      storageClass: openebs-hostpath
+    logs:
+      type: emptyDir
+
+  volume:
+    replicas: 3
+    dataDirs:
+    - name: data1
+      type: persistentVolumeClaim
+      size: 100Gi
+      storageClass: openebs-hostpath
+      maxVolumes: 0
+
+  s3:
+    enabled: true
+    enableAuth: true
+    replicas: 2
+    lancePort: 0
+    logs:
+      type: emptyDir
+    affinity: |
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/instance: {{ .Release.Name }}
+                app.kubernetes.io/component: s3
+            topologyKey: kubernetes.io/hostname
+
+  networkPolicy:
+    enabled: true
+    components:
+      s3:
+        extraIngress:
+        - ports:
+          - port: swfs-s3
+      filer:
+        extraIngress:
+        - from:
+          - podSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values: [seaweedfs-csi-driver-controller, seaweedfs-csi-driver-node, seaweedfs-csi-driver-mount]
+          ports:
+          - port: swfs-filer
+          - port: 18888
+      volume:
+        extraIngress:
+        - from:
+          - podSelector:
+              matchLabels:
+                app: seaweedfs-csi-driver-mount
+          ports:
+          - port: swfs-vol
+          - port: swfs-vol-grpc
+
+seaweedfs-csi-driver:
+  enabled: true
+  nameOverride: seaweedfs-csi-driver
+  seaweedfsFiler: seaweedfs-filer-client:8888
+  node:
+    nodeSelector:
+      kubernetes.io/os: linux

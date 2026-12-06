@@ -1,0 +1,9 @@
+dependencies:
+- name: seaweedfs
+  repository: https://seaweedfs.github.io/seaweedfs/helm
+  version: 4.56.0
+- name: seaweedfs-csi-driver
+  repository: https://seaweedfs.github.io/seaweedfs-csi-driver/helm
+  version: 0.2.48
+digest: sha256:e60c33ee942755dd9bab45652eda71b6923d04029d35b19e04d597cef984eb13
+generated: "2026-12-05T21:28:45.511759-08:00"

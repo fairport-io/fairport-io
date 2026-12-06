@@ -1,0 +1,17 @@
+---
+apiVersion: v2
+name: seaweedfs
+description: Replicated SeaweedFS storage with S3 and CSI access
+version: 0 # Inherited from the VERSION file when make is run
+appVersion: "4.56"
+dependencies:
+- name: seaweedfs
+  condition: seaweedfs.enabled
+  version: 4.56.0
+  repository: https://seaweedfs.github.io/seaweedfs/helm
+- name: seaweedfs-csi-driver
+  condition: seaweedfs-csi-driver.enabled
+  version: 0.2.48
+  repository: https://seaweedfs.github.io/seaweedfs-csi-driver/helm
+annotations:
+  publish-repository: oci://ghcr.io/fairport-io
