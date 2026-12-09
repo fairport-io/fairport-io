@@ -1,0 +1,11 @@
+{{- /* lookup returns nothing for helm template and client-side dry runs, so this only runs against a live cluster. */ -}}
+{{- $nodes := (lookup "v1" "Node" "" "").items | default list -}}
+{{- if and $nodes (index .Values "rook-ceph-cluster").enabled -}}
+{{- $labeled := 0 -}}
+{{- range $nodes -}}
+{{- if eq (get (.metadata.labels | default dict) "fairport.io/rook-ceph") "true" -}}{{- $labeled = add1 $labeled -}}{{- end -}}
+{{- end -}}
+{{- if lt $labeled (int .Values.minNodes) -}}
+{{- fail (printf "rook-ceph-cluster needs at least %d nodes labeled fairport.io/rook-ceph=true, found %d" (int .Values.minNodes) $labeled) -}}
+{{- end -}}
+{{- end -}}

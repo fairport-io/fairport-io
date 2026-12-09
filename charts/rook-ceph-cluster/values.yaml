@@ -1,0 +1,150 @@
+---
+# Deploys a Ceph cluster on the nodes labeled fairport.io/rook-ceph=true.
+#
+# The defaults are for three or more nodes and survive the loss of one node.
+#
+# Single node (testing or a lab, no protection against losing the node):
+# every setting that must change is marked "Single node:" below. In short:
+#   1. minNodes: 1
+#   2. mon.count: 1 and mgr.count: 1
+#   3. configOverride so Ceph's built-in pools spread across disks instead of hosts
+#   4. failureDomain: osd on every pool, and size no larger than the number of disks
+#   5. gateway.instances: 1
+# Helm replaces lists instead of merging them. When overriding from another values
+# file, copy the whole cephBlockPools or cephObjectStores entry and edit the copy.
+
+# The install fails when fewer nodes than this carry the label.
+# Single node: 1
+minNodes: 3
+
+rook-ceph-cluster:
+  enabled: true
+
+  # Extra ceph.conf settings, applied when the cluster is first created.
+  # Single node: uncomment. Add "osd_pool_default_size = <disks>" with fewer than three disks.
+  # configOverride: |
+  #   [global]
+  #   osd_crush_chooseleaf_type = 0
+
+  # Ceph CLI pod for troubleshooting.
+  toolbox:
+    enabled: true
+    affinity:
+      nodeAffinity: &storageNodes
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: fairport.io/rook-ceph
+              operator: In
+              values: ["true"]
+
+  cephClusterSpec:
+    # allowMultiplePerNode: false makes Rook add required anti-affinity between replicas.
+    # Monitors need an odd count to keep quorum: 3 tolerates one node down.
+    # Single node: 1
+    mon:
+      count: 3
+      allowMultiplePerNode: false
+    # One active manager and one standby.
+    # Single node: 1
+    mgr:
+      count: 2
+      allowMultiplePerNode: false
+    network:
+      connections:
+        # Encrypts traffic between daemons and to clients. Client nodes need Linux 5.11 or later.
+        encryption:
+          enabled: true
+    placement:
+      all:
+        nodeAffinity: *storageNodes
+    storage:
+      useAllNodes: true
+      # Claims every empty raw disk on the labeled nodes.
+      useAllDevices: true
+      config:
+        # dm-crypt on every OSD. Keys are stored as Secrets in the release namespace.
+        encryptedDevice: "true"
+
+  # Helm replaces lists, so each entry below restates the upstream defaults it keeps.
+  cephBlockPools:
+  - name: ceph-blockpool
+    spec:
+      # host puts each copy on a different node, so usable capacity is a third of raw.
+      # Single node: failureDomain: osd puts each copy on a different disk instead.
+      # Lower size to the number of disks when there are fewer than three. A size of 1
+      # keeps no second copy and also needs requireSafeReplicaSize: false next to it.
+      failureDomain: host
+      replicated:
+        size: 3
+    storageClass:
+      enabled: true
+      name: ceph-block
+      isDefault: false
+      reclaimPolicy: Delete
+      allowVolumeExpansion: true
+      volumeBindingMode: Immediate
+      parameters:
+        imageFormat: "2"
+        imageFeatures: layering
+        csi.storage.k8s.io/provisioner-secret-name: rook-csi-rbd-provisioner
+        csi.storage.k8s.io/provisioner-secret-namespace: "{{ .Release.Namespace }}"
+        csi.storage.k8s.io/controller-expand-secret-name: rook-csi-rbd-provisioner
+        csi.storage.k8s.io/controller-expand-secret-namespace: "{{ .Release.Namespace }}"
+        csi.storage.k8s.io/controller-publish-secret-name: rook-csi-rbd-provisioner
+        csi.storage.k8s.io/controller-publish-secret-namespace: "{{ .Release.Namespace }}"
+        csi.storage.k8s.io/node-stage-secret-name: rook-csi-rbd-node
+        csi.storage.k8s.io/node-stage-secret-namespace: "{{ .Release.Namespace }}"
+        csi.storage.k8s.io/controller-modify-secret-name: rook-csi-rbd-provisioner
+        csi.storage.k8s.io/controller-modify-secret-namespace: "{{ .Release.Namespace }}"
+        csi.storage.k8s.io/node-publish-secret-name: rook-csi-rbd-node
+        csi.storage.k8s.io/node-publish-secret-namespace: "{{ .Release.Namespace }}"
+        csi.storage.k8s.io/fstype: ext4
+
+  # No shared filesystem, which avoids running the MDS daemons.
+  cephFileSystems: []
+
+  cephObjectStores:
+  - name: ceph-objectstore
+    spec:
+      # Single node: change failureDomain and size on both pools as for the block pool.
+      metadataPool:
+        failureDomain: host
+        replicated:
+          size: 3
+      # Replicated instead of the upstream 2+1 erasure coding, which stops serving I/O with one host down.
+      dataPool:
+        failureDomain: host
+        replicated:
+          size: 3
+      preservePoolsOnDelete: true
+      gateway:
+        port: 80
+        # Single node: 1. A second instance cannot schedule because of the anti-affinity below.
+        instances: 2
+        priorityClassName: system-cluster-critical
+        resources:
+          limits:
+            memory: 2Gi
+          requests:
+            cpu: 1000m
+            memory: 1Gi
+        placement:
+          nodeAffinity: *storageNodes
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: rook-ceph-rgw
+              topologyKey: kubernetes.io/hostname
+    storageClass:
+      enabled: true
+      name: ceph-bucket
+      reclaimPolicy: Delete
+      volumeBindingMode: Immediate
+      parameters:
+        region: us-east-1
+    ingress:
+      enabled: false
+    route:
+      enabled: false

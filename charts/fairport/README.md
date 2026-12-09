@@ -30,6 +30,8 @@ helm delete --namespace fairport fairport
 | [Provisioning](#provisioning) 🛠️     | ✅ Enabled     | [tinkerbell](../provisioning/README.md)                             | Installs and manages operating systems on bare metal and/or virtual machines |
 | [Storage](#storage) 💾               | ✅ Enabled     | [openebs](../openebs/README.md)                                     | Provisions and manages block storage within a Kubernetes cluster |
 | [Storage](#storage) 💾               | ❌ Disabled    | [seaweedfs](../seaweedfs/README.md)                                 | Provisions and manages distributed file storage for Kubernetes (s3 compatible) |
+| [Storage](#storage) 💾               | ❌ Disabled    | [rook-ceph](../rook-ceph/README.md)                                 | Operator for Ceph storage clusters |
+| [Storage](#storage) 💾               | ❌ Disabled    | [rook-ceph-cluster](../rook-ceph-cluster/README.md)                 | Encrypted, replicated Ceph block storage with an S3 gateway |
 | [Networking](#networking) 🌐         | ✅ Enabled     | [kube-vip](../kube-vip/README.md)                                   | Provides highly available cluster ingress and east-west routing |
 | [Networking](#networking) 🌐         | ✅ Enabled     | `cilium`                                                            | High performance network CNI providing encryption-in-transit, network policies, service mesh, and ingress/egress gateways |
 | [Networking](#networking) 🌐         | ✅ Enabled     | `traefik`                                                           | Provides TLS-enabled ingress and API gateway for Kubernetes clusters if Cilium cannot be used |
