@@ -55,6 +55,25 @@ helmfile:
     atomic: true
     wait: true
     values: [ "helmfile-values.yaml.gotmpl" ]
+  - name: rook-ceph
+    installed: false
+    namespace: rook-ceph
+    createNamespace: true
+    chart: oci://ghcr.io/fairport-io/charts/rook-ceph
+    version: 1.21.3
+    atomic: true
+    wait: true
+    values: [ "helmfile-values.yaml.gotmpl" ]
+  - name: rook-ceph-cluster
+    installed: false
+    namespace: rook-ceph
+    createNamespace: true
+    chart: oci://ghcr.io/fairport-io/charts/rook-ceph-cluster
+    version: 1.21.3
+    atomic: true
+    wait: true
+    needs: [ "rook-ceph/rook-ceph" ]
+    values: [ "helmfile-values.yaml.gotmpl" ]
   ###########
   # Network #
   ###########

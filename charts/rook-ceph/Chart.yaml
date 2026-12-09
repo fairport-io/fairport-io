@@ -1,0 +1,13 @@
+---
+apiVersion: v2
+name: rook-ceph
+description: Rook operator and CRDs for Ceph storage
+version: 0 # Inherited from the VERSION file when make is run
+appVersion: "1.21.3"
+dependencies:
+- name: rook-ceph
+  condition: rook-ceph.enabled
+  version: 1.21.3
+  repository: https://charts.rook.io/release
+annotations:
+  publish-repository: oci://ghcr.io/fairport-io

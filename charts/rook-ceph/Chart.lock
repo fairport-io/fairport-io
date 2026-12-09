@@ -1,0 +1,6 @@
+dependencies:
+- name: rook-ceph
+  repository: https://charts.rook.io/release
+  version: 1.21.3
+digest: sha256:a39e2f500c0a94d6c53f59632470b4be66ad95d0b6d9cb3940ed2645f6bbae71
+generated: "2026-12-08T15:30:51.9209-08:00"

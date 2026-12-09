@@ -40,6 +40,9 @@ cat > "$test_dir/templates/check.yaml" <<'EOF'
 {{- if ne (len $disabled.releases) (int (sub (len $baseline.releases) 2)) -}}{{ fail "unrelated releases were omitted" }}{{- end -}}
 {{- if not (deepEqual (index $byName "kubeai").needs (list "cert-manager/cert-manager" "kueue-system/kueue")) -}}{{ fail "unrelated needs changed" }}{{- end -}}
 {{- if ne (index $byName "bifrost").installed false -}}{{ fail "installed: false changed" }}{{- end -}}
+{{- range list "rook-ceph" "rook-ceph-cluster" -}}
+{{- if ne (index $byName .).installed false -}}{{ fail (printf "%s must be opt-in" .) }}{{- end -}}
+{{- end -}}
 {{- if ne (index (index $byName "nvidia-gpu-operator").values 0 "nvidia-gpu-operator" "toolkit" "env" 0 "value") "CONTAINERD_SOCKET" -}}{{ fail "runtime env template was not evaluated" }}{{- end -}}
 
 {{- $_ = set .Values "runtimeValues" (dict "kube-vip" (dict "enabled" true "kube-vip" (dict "enabled" false))) -}}

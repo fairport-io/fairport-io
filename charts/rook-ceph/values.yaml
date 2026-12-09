@@ -1,0 +1,10 @@
+---
+# Deploys the Rook operator, its CRDs, and the Ceph CSI operator.
+rook-ceph:
+  enabled: true
+  nodeSelector:
+    fairport.io/rook-ceph: "true"
+  ceph-csi-operator:
+    controllerManager:
+      nodeSelector:
+        fairport.io/rook-ceph: "true"

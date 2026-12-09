@@ -1,0 +1,13 @@
+---
+apiVersion: v2
+name: rook-ceph-cluster
+description: Encrypted, replicated Ceph cluster with block volumes and an S3 gateway
+version: 0 # Inherited from the VERSION file when make is run
+appVersion: "1.21.3"
+dependencies:
+- name: rook-ceph-cluster
+  condition: rook-ceph-cluster.enabled
+  version: 1.21.3
+  repository: https://charts.rook.io/release
+annotations:
+  publish-repository: oci://ghcr.io/fairport-io
