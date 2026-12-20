@@ -3,7 +3,7 @@
 Helm umbrella chart that bundles [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) (Prometheus + Alertmanager + Grafana) along with VictoriaLogs and VictoriaTraces clusters for comprehensive metrics, logging, and tracing observability.
 
 > [!NOTE]
-> By default only metrics (kube-prometheus-stack) is be enabled because it's storage footprint is orders of magnitude less than what's required for logs and traces.
+> Metrics are enabled by default. IPMI starts with no targets. Logs and traces require additional storage.
 > To enable logging and tracing, first ensure you have enough storage, then update your `values.yaml` or pass the following flags during helm installation:
 > ```bash
 > --set victoria-logs-cluster.enabled=true --set victoria-traces-cluster.enabled=true
@@ -45,6 +45,49 @@ The industry standard for metrics collection and alert routing. It includes a Ti
                       | Your Browser |
                       +--------------+
 ```
+
+## prometheus-ipmi-exporter
+
+The exporter starts on the first install. A Helm hook creates `ipmi-secret`
+with `modules: {}` only if the Secret is missing. The Secret survives uninstall.
+
+After installation, have Ansible update `ipmi-secret` with one
+[module](https://github.com/prometheus-community/ipmi_exporter/blob/master/docs/configuration.md)
+per set of read-only BMC credentials in `config.yml`. Restart the exporter
+when the Secret changes because the file is mounted using `subPath`.
+
+Ansible can then apply one `ScrapeConfig` per module. Prometheus picks up
+target changes without a Helm upgrade. This example uses module `cred-1`
+and the default `monitoring` release and namespace.
+
+```yaml
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: ipmi-exporter-cred-1
+  namespace: monitoring
+spec:
+  staticConfigs:
+    - targets: ["192.0.2.10", "192.0.2.11"]
+  metricsPath: /ipmi
+  params:
+    module: [cred-1]
+  scrapeInterval: 1m
+  scrapeTimeout: 45s
+  relabelings:
+    - sourceLabels: [__address__]
+      targetLabel: __param_target
+    - sourceLabels: [__param_target]
+      targetLabel: instance
+    - targetLabel: __address__
+      replacement: monitoring-prometheus-ipmi-exporter.monitoring.svc:9290
+```
+
+Check `ipmi_up` in Prometheus for a value of `1` per working collector.
+Helm renders the IPMI policy only when the cluster advertises
+`networking.k8s.io/v1/NetworkPolicy`. When enforced, the policy allows
+requests from Prometheus pods in the same namespace.
+Set `prometheus-ipmi-exporter.enabled=false` to disable the exporter.
 
 ## victoria-logs-cluster
 

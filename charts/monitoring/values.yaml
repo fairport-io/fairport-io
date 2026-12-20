@@ -279,6 +279,11 @@ kube-prometheus-stack:
       port: 9109
       targetPort: 9109
 
+prometheus-ipmi-exporter:
+  enabled: true
+  configSecret:
+    enabled: true
+
 victoria-logs-cluster:
   enabled: false
 

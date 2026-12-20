@@ -2,11 +2,14 @@ dependencies:
 - name: kube-prometheus-stack
   repository: oci://ghcr.io/prometheus-community/charts
   version: 85.3.3
+- name: prometheus-ipmi-exporter
+  repository: oci://ghcr.io/prometheus-community/charts
+  version: 0.9.0
 - name: victoria-logs-cluster
   repository: oci://ghcr.io/victoriametrics/helm-charts
   version: 0.1.5
 - name: victoria-traces-cluster
   repository: oci://ghcr.io/victoriametrics/helm-charts
   version: 0.1.3
-digest: sha256:5caa7b30c671488e2f6a09eb241b99231ff7940c9815d07d304ea6667928bbdc
-generated: "2026-05-26T13:37:12.878939-07:00"
+digest: sha256:13107ea4620646ed43ba396d9f8217f7734fcd3de7ea5421cf44078217f517e6
+generated: "2026-12-20T12:49:28.371257-08:00"
