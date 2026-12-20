@@ -1,0 +1,19 @@
+{{- if .Capabilities.APIVersions.Has "networking.k8s.io/v1/NetworkPolicy" }}
+{{- with index .Subcharts "prometheus-ipmi-exporter" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "prometheus-ipmi-exporter.fullname" . }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "prometheus-ipmi-exporter.selectorLabels" . | nindent 6 }}
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: http
+{{- end }}
+{{- end }}
