@@ -124,8 +124,7 @@ metadata:
 data:
 {{- $obj := lookup "v1" "ConfigMap" .Release.Namespace (printf "%s-values" .Values.fairport.installer.name) }}
 {{- if and $obj $obj.data }}
-  values.yaml: |
-{{ index $obj.data "values.yaml" | nindent 4 }}
+  values.yaml: {{ index $obj.data "values.yaml" | quote }}
 {{- else }}
   values.yaml: ""
 {{- end }}
