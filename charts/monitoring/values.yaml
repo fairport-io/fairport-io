@@ -281,8 +281,11 @@ kube-prometheus-stack:
 
 prometheus-ipmi-exporter:
   enabled: true
+  # Shared by IPMI and Redfish, including Redfish-only installations.
   configSecret:
     enabled: true
+    name: ipmi-secret
+    key: config.yml
 
 victoria-logs-cluster:
   enabled: false
@@ -602,3 +605,352 @@ postDeleteCleanup:
             matchExpressions:
               - key: node-role.kubernetes.io/control-plane
                 operator: Exists
+
+redfish-exporter:
+  enabled: false
+  image:
+    repository: ghcr.io/fairport-io/apps/redfish-exporter
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  resources: {}
+
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 25
+          preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+  dashboard:
+    enabled: true
+  scrapeInterval: 5m
+  scrapeTimeout: 150s
+  timeoutSeconds: 135
+  maxMembers: 384
+  # Each key is a server and defaults to its IPMI module name.
+  targets: {}
+  #   node1:
+  #     address: 192.0.2.10
+  #     profile: aivres  # Optional override. Omit for automatic detection.
+  #     fingerprint: <lowercase SHA-256 of DER certificate if self-signed>
+  # Match Manufacturer against the profile name or its aliases, ignoring case.
+  profiles:
+    # Verified on hardware
+    aivres: {chassis: "1", system: "1", hgx: NV}
+    supermicro: {chassis: "1", system: "1"}
+    compal: {chassis: Self, system: Self, hgx: HGX_Baseboard_0}
+
+    # Initial profiles from vendor documentation. Verify paths on your firmware.
+    dell:
+      aliases: ["Dell Inc.", "Dell Inc", "Dell EMC", "Dell Technologies"]
+      system: System.Embedded.1
+      chassis: System.Embedded.1
+    hpe:
+      aliases: ["Hewlett Packard Enterprise", "Hewlett-Packard", "HP"]
+      system: "1"
+      chassis: "1"
+    lenovo:
+      aliases: ["Lenovo Group Limited"]
+      system: "1"
+      chassis: "1"
+    cisco:
+      aliases: ["Cisco Systems", "Cisco Systems Inc", "Cisco Systems, Inc.", "Cisco Systems Inc."]
+      system: auto  # UCS C-Series uses the individual server's system ID.
+      chassis: "1"
+
+  enums:
+    OK: 1
+    Warning: 0
+    Critical: -1
+    Enabled: 1
+    Disabled: 0
+    Absent: -1
+    "On": 1
+    "Off": 0
+    LinkUp: 1
+    LinkDown: 0
+
+  # Set enabled on each collector. Paths ending in /* follow every member link.
+  collectors:
+    # System and chassis health
+    system:
+      enabled: true
+      path: /redfish/v1/Systems/{system}
+      properties:
+        - Status.Health
+        - Status.HealthRollup
+        - PowerState
+        - ProcessorSummary.Count
+        - ProcessorSummary.Status.HealthRollup
+        - MemorySummary.TotalSystemMemoryGiB
+        - MemorySummary.Status.HealthRollup
+
+    chassis:
+      enabled: true
+      path: /redfish/v1/Chassis/{chassis}
+      properties:
+        - PowerState
+        - Status.Health
+        - Status.HealthRollup
+        - Oem.Public.BiosPostComplete
+
+    # Power, voltage and cooling
+    power:
+      enabled: true
+      path: /redfish/v1/Chassis/{chassis}/Power
+      properties:
+        - Oem.Public.TotalPower
+        - Oem.Public.CurrentCPUPowerWatts
+        - Oem.Public.CurrentFANPowerWatts
+        - Oem.Public.CurrentMemoryPowerWatts
+      arrays:
+        PowerControl:
+          properties:
+            - PowerConsumedWatts
+            - PowerCapacityWatts
+            - PowerLimit.LimitInWatts
+            - PowerMetrics.AverageConsumedWatts
+            - PowerMetrics.MaxConsumedWatts
+            - PowerMetrics.MinConsumedWatts
+        PowerSupplies:
+          labels: {sensor: Name}
+          properties:
+            - Status.Health
+            - Status.State
+            - PowerInputWatts
+            - PowerOutputWatts
+            - PowerCapacityWatts
+            - LastPowerOutputWatts
+            - LineInputVoltage
+            - EfficiencyPercent
+        Voltages:
+          labels: {sensor: Name}
+          properties:
+            - Status.Health
+            - ReadingVolts
+            - LowerThresholdCritical
+            - UpperThresholdCritical
+        Redundancy:
+          properties:
+            - Status.Health
+            - Status.State
+            - MinNumNeeded
+
+    powerSupplies:
+      enabled: true
+      profiles: [compal]
+      path: /redfish/v1/Chassis/{chassis}/PowerSubsystem/PowerSupplies/*
+      properties:
+        - Status.State
+        - Status.Health
+        - PowerCapacityWatts
+        - LineInputVoltage
+      children:
+        Metrics:
+          properties:
+            - OutputPowerWatts.Reading
+            - TemperatureCelsius.Reading
+
+    thermal:
+      enabled: true
+      path: /redfish/v1/Chassis/{chassis}/Thermal
+      arrays:
+        Fans:
+          labels: {sensor: Name, units: ReadingUnits}
+          properties:
+            - Reading
+            - LowerThresholdCritical
+            - UpperThresholdCritical
+            - Status.State
+            - Status.Health
+        Temperatures:
+          labels: {sensor: Name}
+          properties:
+            - ReadingCelsius
+            - UpperThresholdCritical
+            - UpperThresholdFatal
+            - Status.Health
+        Redundancy:
+          properties:
+            - Status.Health
+            - Status.State
+            - MinNumNeeded
+
+    # PCIe inventory, link widths and network adapters
+    # pcie reads the count. pcieDevices reads each device separately.
+    pcie:
+      enabled: true
+      path: /redfish/v1/Chassis/{chassis}/PCIeDevices
+      paths:
+        cisco: /redfish/v1/Systems/{system}/PCIeDevices
+      properties: [Members@odata.count]
+
+    pcieDevices:
+      enabled: true
+      path: /redfish/v1/Chassis/{chassis}/PCIeDevices/*
+      paths:
+        cisco: /redfish/v1/Systems/{system}/PCIeDevices/*
+      labels: {slot: Oem.Public.Location, device: Name, model: Model}
+      properties:
+        - Status.State
+        - Status.Health
+        - PCIeInterface.LanesInUse
+        - PCIeInterface.MaxLanes
+        - PCIeInterface.PCIeType
+        - PCIeInterface.MaxPCIeType
+        - Oem.Public.LinkWidth
+        - Oem.Public.LinkWidthAbility
+
+    pcieSlots:
+      enabled: true
+      profiles: [compal, supermicro]
+      path: /redfish/v1/Chassis/{chassis}/PCIeSlots
+      arrays:
+        Slots:
+          labels: {slot: Location.PartLocation.ServiceLabel}
+          properties:
+            - Lanes
+            - PCIeType
+            - Status.State
+            - Status.Health
+
+    network:
+      enabled: true
+      path: /redfish/v1/Chassis/{chassis}/NetworkAdapters/*
+      labels: {slot: Oem.Public.DeviceLocator, model: Model}
+      properties:
+        - Status.Health
+        - Status.State
+        - Oem.Public.CurrentLinkSpeed
+        - Oem.Public.MaxLinkSpeed
+        - Oem.Public.CurrentPower
+        - Oem.Public.CurrentTemperature
+
+    # CPU, GPU and storage
+    processors:
+      enabled: true
+      path: /redfish/v1/Systems/{system}/Processors/*
+      properties:
+        - Status.Health
+        - Status.State
+        - TotalCores
+        - TotalThreads
+        - MaxSpeedMHz
+
+    gpu:
+      enabled: true
+      profiles: [aivres, compal]
+      path: /redfish/v1/Systems/{hgx}/Processors/*
+      labels: {device: Name}
+      properties:
+        - Status.Health
+        - Status.State
+        - Status.HealthRollup
+        - EnabledCores
+
+    storage:
+      enabled: true
+      profiles: [aivres, compal, dell, hpe, lenovo, cisco]
+      path: /redfish/v1/Systems/{system}/Storage/*
+      properties:
+        - Status.Health
+        - Status.State
+        - Status.HealthRollup
+        - Drives@odata.count
+
+    # Optional detailed memory and sensor readings
+    memory:
+      enabled: false
+      path: /redfish/v1/Systems/{system}/Memory/*
+      labels: {slot: DeviceLocator}
+      properties:
+        - Status.Health
+        - Status.State
+        - CapacityMiB
+        - OperatingSpeedMhz
+
+    sensors:
+      enabled: false
+      path: /redfish/v1/Chassis/{chassis}/Sensors/*
+      labels: {sensor: Name, units: ReadingUnits}
+      properties:
+        - Reading
+        - Status.Health
+        - Status.State
+
+    # Aivres event logs
+    sel:
+      enabled: true
+      profiles: [aivres]
+      path: /redfish/v1/Managers/1/LogServices/SEL/Entries
+      severities: [Critical, Warning]
+
+    idl:
+      enabled: true
+      profiles: [aivres]
+      path: /redfish/v1/Managers/1/LogServices/IDL/Entries
+      severities: [Critical, Warning]
+
+    # Supermicro event log
+    systemLog:
+      enabled: true
+      profiles: [supermicro]
+      path: /redfish/v1/Systems/{system}/LogServices/Log1/Entries
+      severities: [Critical, Warning]
+
+    # Compal event logs
+    compalSel:
+      enabled: true
+      profiles: [compal]
+      path: /redfish/v1/Managers/BMC/LogServices/SEL/Entries
+      severities: [Critical, Warning]
+
+    compalEvents:
+      enabled: true
+      profiles: [compal]
+      path: /redfish/v1/Managers/BMC/LogServices/EventLog/Entries
+      severities: [Critical, Warning]
+
+    biosLog:
+      enabled: true
+      profiles: [compal]
+      path: /redfish/v1/Systems/{system}/LogServices/BIOS/Entries
+      severities: [Critical, Warning]
+
+    hgxLog:
+      enabled: true
+      profiles: [compal]
+      path: /redfish/v1/Systems/{hgx}/LogServices/EventLog/Entries
+      severities: [Critical, Warning]
+
+    # Vendor hardware and lifecycle logs
+    dellLifecycle:
+      enabled: true
+      profiles: [dell]
+      path: /redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Lclog/Entries
+      severities: [Critical, Warning]
+
+    hpeIntegratedManagement:
+      enabled: true
+      profiles: [hpe]
+      path: /redfish/v1/Systems/{system}/LogServices/IML/Entries
+      severities: [Critical, Warning]
+
+    lenovoStandard:
+      enabled: true
+      profiles: [lenovo]
+      path: /redfish/v1/Systems/{system}/LogServices/StandardLog/Entries
+      severities: [Critical, Warning]
+
+    ciscoSel:
+      enabled: true
+      profiles: [cisco]
+      path: /redfish/v1/Chassis/{chassis}/LogServices/SEL/Entries
+      severities: [Critical, Warning]

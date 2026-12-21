@@ -205,3 +205,104 @@ A distributed tracing backend designed for high ingestion performance, low stora
                       +--------------+
 ```
 
+
+## Redfish exporter
+
+The **Redfish hardware** Grafana dashboard shows one server at a time.
+Power falls back to the BMC average when instantaneous readings are missing.
+Critical entries include historical events on the fetched pages. Set
+`redfish-exporter.dashboard.enabled=false` to omit the dashboard.
+
+Enable this independently of IPMI. Install the Prometheus Operator ScrapeConfig
+CRD and allow the exporter to reach the management network on TCP 443.
+Use a separate release per site when management addresses overlap.
+
+```yaml
+redfish-exporter:
+  enabled: true
+  targets:
+    node1:
+      address: 192.0.2.10
+      # profile: aivres  # optional override
+      # module: shared-readonly  # defaults to node1
+      # fingerprint: <64 lowercase hex digits from a trusted source>
+  resources:
+    requests:
+      cpu: 50m
+  collectors:
+    memory:
+      enabled: true
+    idl:
+      maxPages: 2
+```
+
+Use `collectors` for Redfish queries and `resources` for container requests
+and limits. The Deployment reads `image.repository`, `image.tag`,
+`image.pullPolicy`, `replicaCount`, `affinity` and `tolerations` from the same
+section. By default one replica prefers control-plane nodes.
+
+The chart creates a ScrapeConfig per target. Both exporters share
+`prometheus-ipmi-exporter.configSecret` (Secret `ipmi-secret`, key `config.yml`).
+When either exporter is enabled, the Helm hook creates an empty module map
+only if the Secret is missing. Ansible supplies the credentials. Redfish rereads
+the mounted module's user and pass on every scrape. Keep credentials out of
+values. For self-signed certificates, set the trusted SHA-256 fingerprint
+of the DER leaf and update it on certificate rotation.
+
+The Redfish target `node1` uses `modules.node1` by default. Ansible writes
+the shared `config.yml` to the `ipmi-secret` Secret. Redfish reads only
+`user` and `pass` from this example.
+
+```yaml
+modules:
+  node1:
+    user: fpreadonly
+    pass: "<per-host-password>"
+    driver: LAN_2_0
+    privilege: user
+    timeout: 20000
+    collectors: [ipmi, chassis, bmc]
+```
+
+Leave profile unset for automatic detection. The first scrape reads the host
+system Manufacturer, skipping NVIDIA baseboards. The exporter caches a successful
+match until restart. Restart it after replacing a server at the same address.
+Unknown vendors produce an error log and zero for
+both redfish_up and redfish_scrape_complete. Discovery retries on the next scrape.
+
+Aivres, Compal and Supermicro have been tested on hardware. Initial Dell iDRAC,
+HPE iLO, Lenovo XClarity and Cisco UCS C-Series profiles use documented paths
+and synthetic tests. Check redfish_resource_up on each firmware version.
+Profiles can coexist in the same release. Set aliases for alternate manufacturer
+strings. Cisco discovers its system ID per host, even with a profile override.
+
+See values.yaml for every path, array, property, label and enum. Set a collector's
+paths.<profile> to override its default path for one vendor. Scope a collector
+with profiles or disable it with enabled: false. Use /* to follow collection
+member links and children to read member subresources. Use arrays for inline
+sensors. Labels should contain only stable hardware identifiers. Never select
+log messages, timestamps, serial numbers or IDs from event entries as labels.
+
+- redfish_up indicates at least one successful resource request. Monitor
+  Prometheus up as well for missing modules or an unavailable exporter.
+- redfish_resource_up reports request and traversal success for a configured
+  path. redfish_scrape_complete drops to zero on collection failures. A missing
+  field or unmapped enum produces no reading. Health maps OK to 1, Warning to
+  0 and Critical to -1. PCIe X16 and Gen6 become 16 and 6.
+- redfish_resource exposes numeric values by server, path and property.
+  redfish_member_info indicates inventory presence. Compare expected slots
+  only after a successful traversal. BMC inventory may reflect the last POST.
+- redfish_events counts entries by severity on the fetched pages.
+  redfish_event_latest_timestamp_seconds tracks the latest dated entry.
+  These are historical entries, including resolved events. By default logs
+  read one page. redfish_events_partial flags incomplete history. Inventory
+  allows eight pages and maxMembers per collection. Increase maxPages per
+  resource only after checking BMC load and scrape time.
+
+Example queries for the current inventory and fan speed readings:
+
+```promql
+redfish_resource{property="Members@odata.count",path=~".*/PCIeDevices"}
+redfish_resource{array="Fans",property="Reading",units="RPM"}
+redfish_events{severity="Critical"}
+```

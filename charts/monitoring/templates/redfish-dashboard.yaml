@@ -1,0 +1,12 @@
+{{- $rf := index .Values "redfish-exporter" }}
+{{- if and $rf.enabled $rf.dashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-redfish-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  redfish.json: |
+    {{ .Files.Get "dashboards/redfish.yaml" | fromYaml | mustToJson }}
+{{- end }}
