@@ -8,6 +8,13 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 
 ## Agent Plan
 
+- [x] Verify separate hardware and optional port scrape status.
+- [x] Verify GPU sensors, slot matching and the NY1 GPU table.
+- [x] Keep port rows readable at full inventory size and verify the preview.
+- [x] Count discovered ports independently of link telemetry.
+- [x] Group hardware readings and verify the rendered dashboard stays under 4 KiB.
+- [x] Verify per-port link status and negotiated speed with the dashboard release.
+- [x] Verify 1.2.2 with GPU, ConnectX and fan panels.
 - [x] Build and test 1.2.1 for the Redfish TLS release.
 - [x] Check the IPMI interface and available site telemetry.
 - [x] Implement and document the component with offline checks.
@@ -24,7 +31,7 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 
 Build and tests passed. Verified opt-in rendering, shared Secret overrides, the NetworkPolicy and the packaged configuration with IPMI disabled. No deployment or installer changes.
 
-Verified six panels and server filtering in the rendered JSON. The ConfigMap is 2,318 bytes and the chart test caps it at 4 KiB.
+Verified eight panels and server filtering. The rendered ConfigMap is 4,094 bytes, below the 4 KiB limit. Verified five readings per GPU for 32 NY1 GPUs through Grafana. Verified 38 rows each on no1-ny1 and no5-ny1 and confirmed the full-width table loaded in Grafana.
 
 Verified discovery against Aivres, Compal and Supermicro host systems. Tested unknown vendor errors and retries offline.
 

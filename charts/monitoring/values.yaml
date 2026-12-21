@@ -610,7 +610,7 @@ redfish-exporter:
   enabled: false
   image:
     repository: ghcr.io/fairport-io/apps/redfish-exporter
-    tag: "0.1.1"
+    tag: "0.1.2"
     pullPolicy: IfNotPresent
   replicaCount: 1
   resources: {}
@@ -826,6 +826,7 @@ redfish-exporter:
 
     network:
       enabled: true
+      ports: true  # Read port status and speed after the other collectors.
       path: /redfish/v1/Chassis/{chassis}/NetworkAdapters/*
       labels: {slot: Oem.Public.DeviceLocator, model: Model}
       properties:
@@ -851,6 +852,8 @@ redfish-exporter:
       enabled: true
       profiles: [aivres, compal]
       path: /redfish/v1/Systems/{hgx}/Processors/*
+      powerPaths:
+        aivres: /redfish/v1/Chassis/{gpu}/Sensors/{gpu}_Power
       labels: {device: Name}
       properties:
         - Status.Health

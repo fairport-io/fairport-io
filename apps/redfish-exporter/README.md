@@ -27,4 +27,24 @@ modules:
     collectors: [ipmi, chassis, bmc]
 ```
 
+`redfish_gpu_reading` groups numeric readings by GPU name, model, health,
+state and reading type. Temperature sensor names and PCIe slots must match
+the processor name. The optional profile-specific `powerPaths` template
+uses `{gpu}` for that name. Unavailable core temperatures are NaN.
+
+With `ports: true` on the network collector, the exporter follows Aivres
+`Oem.Public.NetworkPorts` links or standard `Ports` and `NetworkPorts`
+collections after the other hardware reads. The scrape deadline and a shared
+`maxMembers` port limit bound the extra requests.
+
+- `redfish_port_count` counts discovered ports per server before link reads.
+- `redfish_port_link_up` reports 1 for up, 0 for down and -1 for unknown.
+- `redfish_port_speed_mbps` reports negotiated Mbps only for up ports with a speed.
+
+Link and speed use server, adapter, port and optional model labels. When port collection
+runs, `redfish_port_scrape_complete` is 1 on success and 0 for discovery or
+read errors, including a deadline reached during port collection. A missing
+link status is unknown and still counts as a successful read. Adapter inventory
+and other hardware failures still affect `redfish_scrape_complete`.
+
 Run `make build && make test` here for the offline checks.

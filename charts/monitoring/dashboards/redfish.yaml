@@ -1,13 +1,11 @@
 uid: fairport-redfish
 title: Redfish hardware
 schemaVersion: 39
-time: {from: now-6h, to: now}
 refresh: 5m
 
 templating:
   list:
     - name: server
-      label: Server
       type: query
       refresh: 1
       query: label_values(up{job="redfish"},instance)
@@ -16,73 +14,144 @@ panels:
   - id: 1
     title: Scrape complete
     type: stat
-    gridPos: {x: 0, "y": 0, w: 8, h: 4}
+    gridPos: {x: 0, "y": 0, w: 6, h: 4}
+    options: {colorMode: none}
     fieldConfig:
-      defaults:
-        unit: bool_yes_no
-        thresholds:
-          mode: absolute
-          steps:
-            - {color: red, value: null}
-            - {color: green, value: 1}
+      defaults: {unit: bool_yes_no}
     targets:
       - refId: A
         instant: true
-        expr: >-
-          min(redfish_scrape_complete{instance="$server"})
-          or (0 * min(up{job="redfish",instance="$server"}))
+        legendFormat: Hardware
+        expr: redfish_scrape_complete{server="$server"}
+      - refId: B
+        instant: true
+        legendFormat: Ports
+        expr: redfish_port_scrape_complete{server="$server"}
 
   - id: 2
-    title: PCIe devices
+    title: Inventory
     type: stat
-    gridPos: {x: 8, "y": 0, w: 8, h: 4}
-    options: {colorMode: none}
+    gridPos: {x: 6, "y": 0, w: 18, h: 4}
     targets:
       - refId: A
         instant: true
-        expr: max(redfish_resource{instance="$server",path=~".*/PCIeDevices",property="Members@odata.count"})
-
-  - id: 3
-    title: Critical entries on fetched log pages
-    type: stat
-    gridPos: {x: 16, "y": 0, w: 8, h: 4}
-    options: {colorMode: none}
-    targets:
-      - refId: A
+        legendFormat: GPUs
+        expr: count(redfish_member_info{server="$server",device=~"GPU[0-9]+"})
+      - refId: B
         instant: true
-        expr: sum(redfish_events{instance="$server",severity="Critical"})
+        legendFormat: CX8
+        expr: count(redfish_member_info{server="$server",path=~".*/PCIeDevices/.*",model=~"(?i).*(ConnectX[- ]?8|MCX8).*"})
+      - refId: C
+        instant: true
+        legendFormat: CX7
+        expr: count(redfish_member_info{server="$server",path=~".*/PCIeDevices/.*",model=~"(?i).*(ConnectX[- ]?7|MCX7).*"})
+      - refId: D
+        instant: true
+        legendFormat: PCIe
+        expr: max(redfish_resource{server="$server",path=~".*/PCIeDevices",property="Members@odata.count"})
+      - refId: E
+        instant: true
+        legendFormat: Ports
+        expr: redfish_port_count{server="$server"}
+      - refId: F
+        instant: true
+        legendFormat: Critical logs
+        expr: sum(redfish_events{server="$server",severity="Critical"})
 
   - id: 4
-    title: System power
+    title: Power
     type: timeseries
-    gridPos: {x: 0, "y": 4, w: 8, h: 8}
+    gridPos: {x: 0, "y": 4, w: 8, h: 5}
     fieldConfig:
-      defaults: {unit: watt}
+      defaults:
+        unit: watt
     targets:
       - refId: A
-        legendFormat: Power
         expr: >-
-          max(redfish_resource{instance="$server",property=~"Oem.Public.TotalPower|PowerConsumedWatts"})
-          or max(redfish_resource{instance="$server",property="PowerMetrics.AverageConsumedWatts"})
+          max(redfish_resource{server="$server",property=~"Oem.Public.TotalPower|PowerConsumedWatts"})
+          or max(redfish_resource{server="$server",property="PowerMetrics.AverageConsumedWatts"})
 
   - id: 5
-    title: Hottest sensor
+    title: Peak °C
     type: timeseries
-    gridPos: {x: 8, "y": 4, w: 8, h: 8}
+    gridPos: {x: 8, "y": 4, w: 8, h: 5}
     fieldConfig:
-      defaults: {unit: celsius}
+      defaults:
+        unit: celsius
     targets:
       - refId: A
-        legendFormat: Peak
-        expr: max(redfish_resource{instance="$server",property="ReadingCelsius"})
+        expr: max(redfish_resource{server="$server",property="ReadingCelsius"})
 
   - id: 6
-    title: Slowest fan
+    title: Min RPM
     type: timeseries
-    gridPos: {x: 16, "y": 4, w: 8, h: 8}
+    gridPos: {x: 16, "y": 4, w: 8, h: 5}
     fieldConfig:
-      defaults: {unit: rotrpm}
+      defaults:
+        unit: rotrpm
     targets:
       - refId: A
-        legendFormat: Minimum
-        expr: min(redfish_resource{instance="$server",array="Fans",property="Reading",units="RPM"})
+        expr: min(redfish_resource{server="$server",property="Reading",units="RPM"})
+
+  - id: 12
+    title: GPUs
+    type: table
+    gridPos: {x: 0, "y": 9, w: 24, h: 11}
+    targets:
+      - refId: A
+        instant: true
+        # Five-minute scrapes use their start timestamp and take about 45 seconds to finish.
+        expr: max by(gpu,model,health,state,reading)(redfish_gpu_reading{server="$server"} offset 1m)
+    transformations:
+      - id: labelsToFields
+        options: {valueLabel: reading}
+      - id: merge
+
+  - id: 11
+    title: Port links
+    options: {cellHeight: md}
+    type: table
+    gridPos: {x: 0, "y": 20, w: 24, h: 16}
+    transformations:
+      - id: organize
+        options:
+          excludeByName: {Time: true}
+          renameByName: {Value: Link}
+    fieldConfig:
+      defaults:
+        unit: bps
+        color: {mode: fixed, fixedColor: green}
+      overrides:
+        - matcher: {id: byType, options: number}
+          properties:
+            - {id: custom.cellOptions, value: {type: color-text}}
+            - id: mappings
+              value:
+                - type: value
+                  options:
+                    "1": {text: Up, color: green}
+                    "0": {text: Down, color: red}
+                    "-1": {text: No data, color: gray}
+    targets:
+      - refId: A
+        instant: true
+        format: table
+        # Use bits per second so a 1 Mbps link stays distinct from the Up code.
+        expr: >-
+          sort_desc(max by(adapter,model,port)(redfish_port_speed_mbps{server="$server"}*1e6
+          or redfish_port_link_up{server="$server"}))
+
+  - id: 10
+    title: Fans
+    type: bargauge
+    gridPos: {x: 0, "y": 36, w: 24, h: 24}
+    options: {orientation: horizontal}
+    fieldConfig:
+      defaults:
+        unit: rotrpm
+        color: {mode: fixed, fixedColor: blue}
+    targets:
+      - refId: A
+        instant: true
+        legendFormat: "{{sensor}}"
+        expr: sort(redfish_resource{server="$server",property="Reading",units="RPM"})

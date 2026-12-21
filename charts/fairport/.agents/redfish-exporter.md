@@ -7,6 +7,8 @@ Fairport installer. Keep Redfish disabled by default.
 
 ## Agent Plan
 
+- [x] Verify per-port link status and negotiated speed with the dashboard release.
+- [x] Verify 1.1.9 with GPU, ConnectX and fan panels.
 - [x] Build and test 1.1.8 for the Redfish TLS release.
 - [x] Preserve the installer ConfigMap verbatim on upgrade and test the chart.
 - [x] Update the installer pin, patch version and component list.

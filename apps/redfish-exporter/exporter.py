@@ -156,10 +156,84 @@ def detect_profile(server, profiles, fetch, override=None):
     raise StopScrape
 
 
+def port_paths(adapter, doc, fetch, limit):
+    # Aivres advertises empty standard collections even when OEM port links exist.
+    links = field(doc, "Oem.Public.NetworkPorts")
+    if not links:
+        for name in ("Ports", "NetworkPorts"):
+            path = (doc.get(name) or {}).get("@odata.id")
+            if not path:
+                continue
+            if path.rstrip("/") != adapter + "/" + name:
+                raise ValueError("foreign port collection")
+            links, partial = pages(path, fetch(path), fetch, 8)
+            if partial:
+                raise ValueError("incomplete port collection")
+            if links:
+                break
+    paths = [link["@odata.id"] for link in links or []]
+    if len(paths) > limit or len(set(paths)) != len(paths):
+        raise ValueError("invalid port count")
+    for path in paths:
+        if not re.fullmatch(re.escape(adapter) + r"/(?:NetworkPorts|Ports)/[A-Za-z0-9_.:~-]+", path):
+            raise ValueError("foreign port")
+    return paths
+
+
+def port_speed_mbps(doc):
+    for key, factor in (("CurrentSpeedGbps", 1000), ("CurrentLinkSpeedMbps", 1)):
+        value = number(doc.get(key), {})
+        if value is not None and value > 0:
+            return value * factor
+    speed = field(doc, "Oem.Public.LinkSpeed")
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([GM])bps", str(speed), re.I)
+    if match:
+        return float(match[1]) * (1000 if match[2].upper() == "G" else 1)
+
+
+def collect_ports(adapters, fetch, emit, limit):
+    complete = True
+    inventory = {}
+    remaining = limit
+    for adapter, doc in adapters.items():
+        try:
+            ports = port_paths(adapter, doc, fetch, remaining)
+        except (ValueError, TypeError, KeyError, AttributeError, OSError, http.client.HTTPException):
+            complete = False
+            continue
+        remaining -= len(ports)
+        if ports:
+            inventory[adapter] = ports
+    if inventory:
+        emit("port_count", sum(map(len, inventory.values())))
+    for adapter, ports in inventory.items():
+        labels = dict(adapter=adapter.rsplit("/", 1)[-1])
+        model = adapters[adapter].get("Model")
+        if isinstance(model, str) and model.isprintable() and len(model) <= 96:
+            labels["model"] = model
+        for path in ports:
+            labels["port"] = path.rsplit("/", 1)[-1]
+            try:
+                port = fetch(path)
+            except (ValueError, OSError, http.client.HTTPException):
+                complete = False
+                port = {}
+            state = port.get("LinkStatus")
+            link = 1 if state in ("Up", "LinkUp") else 0 if state in ("Down", "LinkDown") else -1
+            emit("port_link_up", link, **labels)
+            speed = port_speed_mbps(port)
+            if link == 1 and speed:
+                emit("port_speed_mbps", speed, **labels)
+    return complete
+
+
 def collect(config, server, get):
     target = config["targets"][server]
     samples = {}
     cache = {}
+    adapters = {}
+    gpus = {}
+    readings = {}
 
     def emit(metric, value, **labels):
         key = (metric, tuple(sorted(dict(server=server, **labels).items())))
@@ -183,6 +257,10 @@ def collect(config, server, get):
             value = number(field(doc, prop), config["enums"])
             if value is not None:
                 emit("resource", value, path=path, property=prop, **labels)
+                if prop == "ReadingCelsius" and "sensor" in labels:
+                    readings[labels["sensor"]] = value
+                if prop in ("Oem.Public.LinkWidth", "PCIeInterface.LanesInUse") and "slot" in labels:
+                    readings[labels["slot"] + "_Lanes"] = value
 
     up = False
     complete = True
@@ -195,7 +273,7 @@ def collect(config, server, get):
                 target["_detected"] = detect_profile(server, profiles, fetch, profile)
             profile, system = target["_detected"]
             paths = dict(profiles[profile], system=system)
-        for spec in config["resources"].values():
+        for name, spec in config["resources"].items():
             if not spec.get("enabled", True) or profile not in spec.get("profiles", [profile]):
                 continue
             path = spec.get("paths", {}).get(profile, spec["path"]).format(**paths)
@@ -221,7 +299,12 @@ def collect(config, server, get):
                         uri = link["@odata.id"]
                         if not uri.casefold().startswith(path.casefold() + "/"):
                             raise ValueError("foreign member")
-                        properties(fetch(uri), uri, spec)
+                        member = fetch(uri)
+                        properties(member, uri, spec)
+                        if name == "gpu" and re.fullmatch(r"GPU[0-9]+", str(member.get("Name"))):
+                            gpus[member["Name"]] = (member, spec.get("powerPaths", {}).get(profile))
+                        if spec.get("ports"):
+                            adapters[uri] = member
                         for suffix, fields in spec.get("children", {}).items():
                             child = uri + "/" + suffix
                             properties(fetch(child), child, fields)
@@ -235,8 +318,35 @@ def collect(config, server, get):
                 complete = False
             finally:
                 emit("resource_up", int(ok), path=path)
+        for device, (doc, power_path) in gpus.items():
+            labels = {"gpu": device}
+            for key, source in (("model", "Model"), ("health", "Status.Health"), ("state", "Status.State")):
+                value = field(doc, source)
+                if isinstance(value, str) and value.isprintable() and len(value) <= 96:
+                    labels[key] = value
+            for suffix, column in (("Temp", "Core °C"), ("Mem_Temp", "Memory °C"),
+                                   ("Tlimit_Temp", "Tlimit °C"), ("Lanes", "PCIe lanes")):
+                value = readings.get(device + "_" + suffix)
+                # Keep an inventory row even if no thermal or PCIe sensor is available.
+                if value is not None or suffix == "Temp":
+                    emit("gpu_reading", value if value is not None else "NaN", reading=column, **labels)
+            if power_path:
+                try:
+                    sensor = fetch(power_path.format(gpu=device))
+                    watts = number(sensor.get("Reading"), {})
+                    if sensor.get("ReadingUnits") == "W" and watts is not None:
+                        emit("gpu_reading", watts, reading="Power W", **labels)
+                except (ValueError, OSError, http.client.HTTPException):
+                    complete = False
     except (StopScrape, OSError, http.client.HTTPException):
         complete = False
+    else:
+        if adapters:
+            try:
+                ports_complete = collect_ports(adapters, fetch, emit, config["maxMembers"])
+            except StopScrape:
+                ports_complete = False
+            emit("port_scrape_complete", int(ports_complete))
     emit("up", int(up))
     emit("scrape_complete", int(up and complete))
     for (metric, labels), value in sorted(samples.items()):
