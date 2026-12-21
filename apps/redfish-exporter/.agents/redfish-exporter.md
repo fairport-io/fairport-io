@@ -8,6 +8,10 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 
 ## Agent Plan
 
+- [x] Verify separate hardware and optional port scrape status.
+- [x] Verify GPU sensors, slot matching and the NY1 GPU table.
+- [x] Count discovered ports independently of link telemetry.
+- [x] Verify per-port link status and negotiated speed with the dashboard release.
 - [x] Build and test 0.1.1 for the Redfish TLS release.
 - [x] Check the IPMI interface and available site telemetry.
 - [x] Implement and document the component with offline checks.

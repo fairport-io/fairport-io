@@ -96,6 +96,98 @@ class ExporterTest(unittest.TestCase):
         self.assertIn('slot="GPU3"} -1.0', data)
         self.assertIn('redfish_scrape_complete{server="node1"} 1', data)
 
+    def test_gpu_readings(self):
+        root = "/redfish/v1/Systems/NV/Processors"
+        self.config["resources"].update({
+            "gpu": {"path": root + "/*", "powerPaths": {"aivres": "/power/{gpu}"}},
+            "thermal": {"path": "/thermal", "arrays": {"Temperatures": {
+                "labels": {"sensor": "Name"}, "properties": ["ReadingCelsius"]}}}})
+        docs = {root: {"Members": [{"@odata.id": root + "/GPU1"}, {"@odata.id": root + "/GPU0"}]},
+                root + "/GPU0": {"Name": "GPU0", "Model": "B300", "Status": {"Health": "OK", "State": "Enabled"}},
+                root + "/GPU1": {"Name": "GPU1"},
+                self.path: {"Members": [{"@odata.id": self.path + "/PCIe4"}]},
+                self.path + "/PCIe4": {"Oem": {"Public": {"Location": "GPU0", "LinkWidth": "X16"}}},
+                "/thermal": {"Temperatures": [{"Name": "GPU0" + suffix, "ReadingCelsius": value}
+                                              for suffix, value in [("_Temp", 70), ("_Mem_Temp", 64), ("_Tlimit_Temp", 18)]]},
+                "/power/GPU0": {"Reading": 1054, "ReadingUnits": "W"}}
+
+        def fetch(path):
+            if path == "/power/GPU1":
+                raise ValueError("unavailable")
+            return docs[path]
+
+        data = self.collect(fetch)
+        for reading, value in [("Core °C", 70), ("Memory °C", 64), ("Tlimit °C", 18),
+                               ("PCIe lanes", 16), ("Power W", 1054)]:
+            self.assertIn('redfish_gpu_reading{gpu="GPU0",health="OK",model="B300",'
+                          f'reading="{reading}",server="node1",state="Enabled"}} {value}.0', data)
+        self.assertIn('redfish_gpu_reading{gpu="GPU1",reading="Core °C",server="node1"} NaN', data)
+        self.assertEqual(data.count("redfish_gpu_reading"), 6)
+        self.assertIn('redfish_scrape_complete{server="node1"} 0', data)
+
+    def test_network_ports(self):
+        path = "/redfish/v1/Chassis/1/NetworkAdapters"
+        adapter = path + "/card0"
+        ports = adapter + "/NetworkPorts"
+        links = [{"@odata.id": ports + "/" + str(i)} for i in range(1, 5)]
+        spec = {"path": path + "/*", "ports": True}
+        self.config["resources"] = {"network": spec}
+        docs = {path: {"Members": [{"@odata.id": adapter}]},
+                adapter: {"Oem": {"Public": {"NetworkPorts": links}}},
+                ports + "/1": {"LinkStatus": "Up", "Oem": {"Public": {"LinkSpeed": "100 Gbps"}}},
+                ports + "/2": {"LinkStatus": "Down", "CurrentSpeedGbps": 100},
+                ports + "/3": {"LinkStatus": None},
+                ports + "/4": {"LinkStatus": "LinkUp", "CurrentLinkSpeedMbps": 25000}}
+        data = self.collect(docs.__getitem__)
+        self.assertIn('redfish_port_scrape_complete{server="node1"} 1', data)
+        self.assertIn('redfish_port_count{server="node1"} 4', data)
+        for index, state in enumerate([1, 0, -1, 1], 1):
+            self.assertIn(f'redfish_port_link_up{{adapter="card0",port="{index}",server="node1"}} {state}', data)
+        self.assertEqual(data.count("redfish_port_speed_mbps"), 2)
+        self.assertIn('port="1",server="node1"} 100000', data)
+        self.assertIn('port="4",server="node1"} 25000', data)
+        self.assertIn('redfish_scrape_complete{server="node1"} 1', data)
+
+        docs[adapter] = {"Ports": {"@odata.id": ports}}
+        docs[ports] = {"Members": links}
+        invalid = self.collect(docs.__getitem__)
+        self.assertIn('redfish_port_scrape_complete{server="node1"} 0', invalid)
+        self.assertIn('redfish_scrape_complete{server="node1"} 1', invalid)
+        self.assertNotIn("redfish_port_link_up", invalid)
+        docs[adapter] = {"NetworkPorts": {"@odata.id": ports}}
+        self.assertEqual(self.collect(docs.__getitem__), data)
+
+        def failed_port(uri):
+            if uri == ports + "/1":
+                raise ConnectionError
+            return docs[uri]
+
+        partial = self.collect(failed_port)
+        self.assertIn('redfish_port_count{server="node1"} 4', partial)
+        self.assertIn('redfish_port_link_up{adapter="card0",port="1",server="node1"} -1', partial)
+        self.assertIn('port="4",server="node1"} 25000', partial)
+        self.assertIn('redfish_scrape_complete{server="node1"} 1', partial)
+        self.assertIn('redfish_port_scrape_complete{server="node1"} 0', partial)
+
+        def timeout(uri):
+            if uri == ports + "/1":
+                raise exporter.StopScrape
+            return docs[uri]
+
+        expired = self.collect(timeout)
+        self.assertIn('redfish_scrape_complete{server="node1"} 1', expired)
+        self.assertIn('redfish_port_scrape_complete{server="node1"} 0', expired)
+        self.assertIn('redfish_port_count{server="node1"} 4', expired)
+        self.config["maxMembers"] = 2
+        invalid = self.collect(docs.__getitem__)
+        self.assertIn('redfish_port_scrape_complete{server="node1"} 0', invalid)
+        self.assertIn('redfish_scrape_complete{server="node1"} 1', invalid)
+        self.assertNotIn("redfish_port_link_up", invalid)
+        spec["ports"] = False
+        get = Mock(side_effect=docs.__getitem__)
+        self.assertNotIn("redfish_port_", self.collect(get))
+        self.assertEqual(get.call_count, 2)
+
     def test_paginated_inventory(self):
         first, second = self.path + "/a", self.path + "/b"
         page = self.path + "?$skip=1"

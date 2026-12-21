@@ -209,6 +209,21 @@ A distributed tracing backend designed for high ingestion performance, low stora
 ## Redfish exporter
 
 The **Redfish hardware** Grafana dashboard shows one server at a time.
+The Scrape complete panel reports hardware and optional port reads separately.
+The GPU table joins processor model, health and state with core and memory
+temperatures, BMC Tlimit readings, PCIe lanes and GPU power by GPU name.
+The table queries one minute behind to allow the five-minute scrape to finish.
+The Aivres power path adds one read per GPU. Remove its entry from
+`collectors.gpu.powerPaths` to omit that read. Missing readings stay empty.
+GPU counts use GPU processor names. ConnectX counts use PCIe model names or
+MCX7 and MCX8 part numbers. Missing inventory stays blank. Fan RPM readings
+identify chassis sensors and may include front and rear readings per fan.
+Inventory counts discovered ports even when link status is unavailable.
+Each port shows its negotiated speed when available, otherwise its link state.
+The label includes the model, adapter ID and port. Up and Down require
+an explicit Redfish status. No data covers null, unrecognized or unreadable
+port data. An adapter without advertised ports has no rows. Set
+`redfish-exporter.collectors.network.ports: false` to skip the extra reads.
 Power falls back to the BMC average when instantaneous readings are missing.
 Critical entries include historical events on the fetched pages. Set
 `redfish-exporter.dashboard.enabled=false` to omit the dashboard.
@@ -290,7 +305,9 @@ log messages, timestamps, serial numbers or IDs from event entries as labels.
 - redfish_up indicates at least one successful resource request. Monitor
   Prometheus up as well for missing modules or an unavailable exporter.
 - redfish_resource_up reports request and traversal success for a configured
-  path. redfish_scrape_complete drops to zero on collection failures. A missing
+  path. redfish_scrape_complete tracks the hardware scrape, including adapter inventory.
+  Optional port discovery and reads have their own redfish_port_scrape_complete
+  metric. It is 0 on failure, 1 on success and absent when skipped. A missing
   field or unmapped enum produces no reading. Health maps OK to 1, Warning to
   0 and Critical to -1. PCIe X16 and Gen6 become 16 and 6.
 - redfish_resource exposes numeric values by server, path and property.
