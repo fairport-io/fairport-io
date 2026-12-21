@@ -10,7 +10,13 @@ printf 'apiVersion: v2\nname: enabled-check\nversion: 0.1.0\n' > "$test_dir/Char
 cp "$chart_dir/values.yaml" "$test_dir/defaults.yaml"
 helm template fairport "$chart_dir" --namespace fairport --show-only templates/helmfile-all.yaml > "$test_dir/rendered.yaml"
 
+sed -n '/lookup "v1" "ConfigMap"/,/^{{- end }}/p' "$chart_dir/templates/helmfile-all.yaml" | tail -n +2 > "$test_dir/values.tpl"
+
 cat > "$test_dir/templates/check.yaml" <<'EOF'
+{{- $original := "site: ny1\n" -}}
+{{- $template := `{{- $obj := dict "data" (dict "values.yaml" .original) }}` -}}
+{{- $data := tpl (print $template "\n" (.Files.Get "values.tpl")) (dict "original" $original "Template" .Template) | fromYaml -}}
+{{- if ne (index $data "values.yaml") $original -}}{{ fail "installer values changed on upgrade" }}{{- end -}}
 {{- $runtime := "" -}}
 {{- range splitList "\n---\n" (.Files.Get "rendered.yaml") -}}
 {{- $document := fromYaml . -}}
