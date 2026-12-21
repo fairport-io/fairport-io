@@ -8,6 +8,7 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 
 ## Agent Plan
 
+- [x] Build and test 1.2.1 for the Redfish TLS release.
 - [x] Check the IPMI interface and available site telemetry.
 - [x] Implement and document the component with offline checks.
 - [x] Build, test and review changes against origin/main.
