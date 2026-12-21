@@ -59,9 +59,9 @@ spec:
           configMap: {name: {{ $name }}}
         - name: credentials
           secret:
-            secretName: {{ $rf.configSecret.name | default $secret.name | default "ipmi-secret" | quote }}
+            secretName: {{ $secret.name | quote }}
             items:
-              - key: {{ $rf.configSecret.key | default $secret.key | default "config.yml" | quote }}
+              - key: {{ $secret.key | quote }}
                 path: config.yml
 ---
 apiVersion: v1

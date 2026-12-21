@@ -281,8 +281,11 @@ kube-prometheus-stack:
 
 prometheus-ipmi-exporter:
   enabled: true
+  # Shared by IPMI and Redfish, including Redfish-only installations.
   configSecret:
     enabled: true
+    name: ipmi-secret
+    key: config.yml
 
 victoria-logs-cluster:
   enabled: false
@@ -627,8 +630,6 @@ redfish-exporter:
 
   dashboard:
     enabled: true
-  # Defaults to the IPMI subchart's configSecret name and key.
-  configSecret: {}
   scrapeInterval: 5m
   scrapeTimeout: 150s
   timeoutSeconds: 135

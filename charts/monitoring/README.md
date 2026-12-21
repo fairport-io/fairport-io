@@ -241,13 +241,28 @@ and limits. The Deployment reads `image.repository`, `image.tag`,
 `image.pullPolicy`, `replicaCount`, `affinity` and `tolerations` from the same
 section. By default one replica prefers control-plane nodes.
 
-The chart creates a ScrapeConfig per target. It mounts the IPMI subchart's
-configSecret name and key (normally ipmi-secret/config.yml). Override these
-with redfish-exporter.configSecret.name and .key if using an external Secret.
-With IPMI disabled, provision that Secret separately. The exporter rereads
+The chart creates a ScrapeConfig per target. Both exporters share
+`prometheus-ipmi-exporter.configSecret` (Secret `ipmi-secret`, key `config.yml`).
+When either exporter is enabled, the Helm hook creates an empty module map
+only if the Secret is missing. Ansible supplies the credentials. Redfish rereads
 the mounted module's user and pass on every scrape. Keep credentials out of
 values. For self-signed certificates, set the trusted SHA-256 fingerprint
 of the DER leaf and update it on certificate rotation.
+
+The Redfish target `node1` uses `modules.node1` by default. Ansible writes
+the shared `config.yml` to the `ipmi-secret` Secret. Redfish reads only
+`user` and `pass` from this example.
+
+```yaml
+modules:
+  node1:
+    user: fpreadonly
+    pass: "<per-host-password>"
+    driver: LAN_2_0
+    privilege: user
+    timeout: 20000
+    collectors: [ipmi, chassis, bmc]
+```
 
 Leave profile unset for automatic detection. The first scrape reads the host
 system Manufacturer, skipping NVIDIA baseboards. The exporter caches a successful

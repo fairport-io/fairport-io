@@ -10,4 +10,19 @@ selected module's user and pass. System CA validation is the default.
 A target fingerprint pins the exact leaf certificate before Basic auth.
 Only use trusted management network addresses. Redirects are never followed.
 
+The Redfish target `node1` uses `modules.node1` by default. Ansible writes
+the shared `config.yml` to the `ipmi-secret` Secret. Redfish reads only
+`user` and `pass` from this example.
+
+```yaml
+modules:
+  node1:
+    user: fpreadonly
+    pass: "<per-host-password>"
+    driver: LAN_2_0
+    privilege: user
+    timeout: 20000
+    collectors: [ipmi, chassis, bmc]
+```
+
 Run `make build && make test` here for the offline checks.

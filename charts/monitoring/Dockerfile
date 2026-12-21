@@ -53,3 +53,10 @@ RUN helm template monitoring . --show-only templates/redfish-exporter.yaml \
     grep -q '^ *cpu: 50m' /tmp/overrides.yaml && \
     grep -q 'exporter.json:.*redfish/v1/Example' /tmp/overrides.yaml && \
     ! grep -q 'exporter.json:.*50m' /tmp/overrides.yaml
+
+RUN helm template monitoring . --set prometheus-ipmi-exporter.enabled=false,redfish-exporter.enabled=true \
+      --show-only templates/ipmi-secret.yaml --show-only templates/redfish-exporter.yaml > /tmp/redfish-only.yaml && \
+    grep -q '^  name: ipmi-secret$' /tmp/redfish-only.yaml && \
+    grep -Fq "config.yml: 'modules: {}'" /tmp/redfish-only.yaml && \
+    grep -q 'secretName: "ipmi-secret"' /tmp/redfish-only.yaml && \
+    grep -q 'key: "config.yml"' /tmp/redfish-only.yaml
