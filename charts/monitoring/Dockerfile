@@ -29,6 +29,7 @@ RUN helm template monitoring . --namespace monitoring --show-only templates/redf
       --set redfish-exporter.enabled=true,redfish-exporter.targets.node1.address=192.0.2.1 \
       --set prometheus-ipmi-exporter.configSecret.name=shared > /tmp/redfish.yaml && \
     grep -q 'secretName: "shared"' /tmp/redfish.yaml && \
+    grep -q 'node-role.kubernetes.io/control-plane' /tmp/redfish.yaml && \
     grep -q 'kind: NetworkPolicy' /tmp/redfish.yaml && \
     grep -q 'metricsPath: /redfish' /tmp/redfish.yaml && \
     grep -q 'module: \["node1"\]' /tmp/redfish.yaml && \
@@ -40,3 +41,15 @@ RUN helm template monitoring . --set redfish-exporter.enabled=true \
     test "$(wc -c < /tmp/dashboard.yaml)" -lt 4096 && \
     helm template monitoring . --set redfish-exporter.enabled=true,redfish-exporter.dashboard.enabled=false > /tmp/no-dashboard.yaml && \
     ! grep -q 'fairport-redfish' /tmp/no-dashboard.yaml
+
+RUN helm template monitoring . --show-only templates/redfish-exporter.yaml \
+      --set redfish-exporter.enabled=true,redfish-exporter.replicaCount=2 \
+      --set redfish-exporter.image.repository=example.org/redfish,redfish-exporter.image.tag=test \
+      --set redfish-exporter.image.pullPolicy=Always,redfish-exporter.resources.requests.cpu=50m \
+      --set redfish-exporter.collectors.example.path=/redfish/v1/Example > /tmp/overrides.yaml && \
+    grep -q 'replicas: 2' /tmp/overrides.yaml && \
+    grep -q 'image: "example.org/redfish:test"' /tmp/overrides.yaml && \
+    grep -q 'imagePullPolicy: Always' /tmp/overrides.yaml && \
+    grep -q '^ *cpu: 50m' /tmp/overrides.yaml && \
+    grep -q 'exporter.json:.*redfish/v1/Example' /tmp/overrides.yaml && \
+    ! grep -q 'exporter.json:.*50m' /tmp/overrides.yaml

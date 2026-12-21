@@ -227,11 +227,19 @@ redfish-exporter:
       # module: shared-readonly  # defaults to node1
       # fingerprint: <64 lowercase hex digits from a trusted source>
   resources:
+    requests:
+      cpu: 50m
+  collectors:
     memory:
       enabled: true
     idl:
       maxPages: 2
 ```
+
+Use `collectors` for Redfish queries and `resources` for container requests
+and limits. The Deployment reads `image.repository`, `image.tag`,
+`image.pullPolicy`, `replicaCount`, `affinity` and `tolerations` from the same
+section. By default one replica prefers control-plane nodes.
 
 The chart creates a ScrapeConfig per target. It mounts the IPMI subchart's
 configSecret name and key (normally ipmi-secret/config.yml). Override these
@@ -253,8 +261,8 @@ and synthetic tests. Check redfish_resource_up on each firmware version.
 Profiles can coexist in the same release. Set aliases for alternate manufacturer
 strings. Cisco discovers its system ID per host, even with a profile override.
 
-See values.yaml for every path, array, property, label and enum. Set a resource's
-paths.<profile> to override its default path for one vendor. Scope a resource
+See values.yaml for every path, array, property, label and enum. Set a collector's
+paths.<profile> to override its default path for one vendor. Scope a collector
 with profiles or disable it with enabled: false. Use /* to follow collection
 member links and children to read member subresources. Use arrays for inline
 sensors. Labels should contain only stable hardware identifiers. Never select

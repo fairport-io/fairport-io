@@ -15,6 +15,7 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 - [x] Improve collector and dashboard readability and compare rendered defaults.
 - [x] Detect the host manufacturer, retain overrides and verify unsupported vendor errors.
 - [x] Add provisional Dell, HPE, Lenovo and Cisco profiles and test mixed-vendor discovery.
+- [x] Expose Deployment settings and separate collectors from Kubernetes resources.
 
 ## Agent verification
 
@@ -25,3 +26,5 @@ Verified six panels and server filtering in the rendered JSON. The ConfigMap is 
 Verified discovery against Aivres, Compal and Supermicro host systems. Tested unknown vendor errors and retries offline.
 
 Checked all seven profiles in one rendered chart with eight simulated hosts. Dell, HPE, Lenovo and Cisco are pending hardware validation.
+
+Verified unchanged exporter JSON and tested pod settings and collector overrides separately.

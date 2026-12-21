@@ -2,7 +2,8 @@
 {{- if $rf.enabled }}
 {{- $name := printf "%s-redfish-exporter" .Release.Name }}
 {{- $secret := (index .Values "prometheus-ipmi-exporter").configSecret }}
-{{- $config := pick $rf "profiles" "targets" "resources" "enums" "timeoutSeconds" "maxMembers" | mustToJson }}
+{{- $settings := pick $rf "profiles" "targets" "enums" "timeoutSeconds" "maxMembers" }}
+{{- $config := set $settings "resources" $rf.collectors | mustToJson }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -15,6 +16,7 @@ kind: Deployment
 metadata:
   name: {{ $name }}
 spec:
+  replicas: {{ $rf.replicaCount }}
   selector:
     matchLabels: {app: {{ $name }}}
   template:
@@ -24,18 +26,22 @@ spec:
         checksum/config: {{ $config | sha256sum | quote }}
     spec:
       automountServiceAccountToken: false
+      {{- with $rf.affinity }}
       affinity:
-        nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 25
-              preference:
-                matchExpressions:
-                  - {key: node-role.kubernetes.io/control-plane, operator: Exists}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $rf.tolerations }}
       tolerations:
-        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: redfish-exporter
-          image: {{ $rf.image | quote }}
+          image: {{ printf "%s:%s" $rf.image.repository $rf.image.tag | quote }}
+          imagePullPolicy: {{ $rf.image.pullPolicy }}
+          {{- with $rf.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - {name: http, containerPort: 9610}
           readinessProbe:

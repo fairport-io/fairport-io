@@ -605,9 +605,28 @@ postDeleteCleanup:
 
 redfish-exporter:
   enabled: false
+  image:
+    repository: ghcr.io/fairport-io/apps/redfish-exporter
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  resources: {}
+
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 25
+          preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
   dashboard:
     enabled: true
-  image: ghcr.io/fairport-io/apps/redfish-exporter:0.1.0
   # Defaults to the IPMI subchart's configSecret name and key.
   configSecret: {}
   scrapeInterval: 5m
@@ -658,7 +677,7 @@ redfish-exporter:
     LinkDown: 0
 
   # Set enabled on each collector. Paths ending in /* follow every member link.
-  resources:
+  collectors:
     # System and chassis health
     system:
       enabled: true
