@@ -2,7 +2,7 @@
 {{- if $rf.enabled }}
 {{- $name := printf "%s-redfish-exporter" .Release.Name }}
 {{- $secret := (index .Values "prometheus-ipmi-exporter").configSecret }}
-{{- $settings := pick $rf "profiles" "targets" "enums" "timeoutSeconds" "maxMembers" }}
+{{- $settings := pick $rf "tls" "profiles" "targets" "enums" "timeoutSeconds" "maxMembers" }}
 {{- $config := set $settings "resources" $rf.collectors | mustToJson }}
 apiVersion: v1
 kind: ConfigMap

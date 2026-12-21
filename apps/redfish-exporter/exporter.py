@@ -22,11 +22,11 @@ class StopScrape(Exception):
 
 
 class BMC:
-    def __init__(self, target, module, timeout):
+    def __init__(self, target, module, timeout, insecure=False):
         self.deadline = time.monotonic() + timeout
         self.pin = target.get("fingerprint")
         context = ssl.create_default_context()
-        if self.pin:
+        if self.pin or insecure is True:
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
         self.conn = http.client.HTTPSConnection(target["address"], context=context)
@@ -255,7 +255,8 @@ def scrape(config, query, credentials):
     try:
         try:
             module = yaml.safe_load(credentials.read_text())["modules"][target.get("module", server)]
-            bmc = BMC(target, module, config["timeoutSeconds"])
+            bmc = BMC(target, module, config["timeoutSeconds"],
+                      insecure=config.get("tls", {}).get("insecureSkipVerify", False))
         except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
             return 503, b"Module unavailable\n"
         try:

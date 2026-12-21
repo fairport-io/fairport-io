@@ -13,6 +13,7 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 - [x] Build, test and review changes against origin/main.
 - [x] Detect the host manufacturer, retain overrides and verify unsupported vendor errors.
 - [x] Add provisional Dell, HPE, Lenovo and Cisco profiles and test mixed-vendor discovery.
+- [x] Ship opt-in TLS verification bypass and verify the release chain.
 
 ## Agent verification
 

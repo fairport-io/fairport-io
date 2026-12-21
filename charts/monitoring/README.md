@@ -247,7 +247,11 @@ When either exporter is enabled, the Helm hook creates an empty module map
 only if the Secret is missing. Ansible supplies the credentials. Redfish rereads
 the mounted module's user and pass on every scrape. Keep credentials out of
 values. For self-signed certificates, set the trusted SHA-256 fingerprint
-of the DER leaf and update it on certificate rotation.
+of the DER leaf and update it on certificate rotation. Alternatively, set
+`redfish-exporter.tls.insecureSkipVerify: true` for a trusted management network.
+Unpinned targets then use encrypted HTTPS without server authentication.
+An impersonating server could receive the read-only credentials. Explicit
+fingerprints are always checked.
 
 The Redfish target `node1` uses `modules.node1` by default. Ansible writes
 the shared `config.yml` to the `ipmi-secret` Secret. Redfish reads only

@@ -610,7 +610,7 @@ redfish-exporter:
   enabled: false
   image:
     repository: ghcr.io/fairport-io/apps/redfish-exporter
-    tag: "0.1.0"
+    tag: "0.1.1"
     pullPolicy: IfNotPresent
   replicaCount: 1
   resources: {}
@@ -630,6 +630,9 @@ redfish-exporter:
 
   dashboard:
     enabled: true
+  tls:
+    # Skip server identity checks for unpinned targets only.
+    insecureSkipVerify: false
   scrapeInterval: 5m
   scrapeTimeout: 150s
   timeoutSeconds: 135
