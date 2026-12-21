@@ -8,6 +8,8 @@ Mount the chart's exporter.json at /config/exporter.json and the IPMI
 exporter's YAML at /credentials/config.yml. Each scrape rereads the
 selected module's user and pass. System CA validation is the default.
 A target fingerprint pins the exact leaf certificate before Basic auth.
+Setting `tls.insecureSkipVerify` to true skips server verification for unpinned
+targets and can expose credentials to impersonation. It defaults to false.
 Only use trusted management network addresses. Redirects are never followed.
 
 The Redfish target `node1` uses `modules.node1` by default. Ansible writes

@@ -1,4 +1,5 @@
 import secrets
+import ssl
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -138,12 +139,21 @@ class ExporterTest(unittest.TestCase):
                 credentials.read_text.return_value = yaml.safe_dump({"modules": {"node1": module}})
                 code, data = exporter.scrape(self.config, self.query, credentials)
                 self.assertEqual(code, 200)
-                bmc.assert_called_with(self.target, module, 5)
+                bmc.assert_called_with(self.target, module, 5, insecure=False)
                 self.assertNotIn(module["pass"].encode(), data)
+
+    def test_tls_verification_requires_explicit_opt_out(self):
+        module = {"user": "fpreadonly", "pass": secrets.token_hex(8)}
+        with patch("exporter.http.client.HTTPSConnection") as connection:
+            for flag in (False, "false", True):
+                exporter.BMC(self.target, module, 5, insecure=flag)
+                context = connection.call_args.kwargs["context"]
+                self.assertEqual(context.check_hostname, flag is not True)
+                self.assertEqual(context.verify_mode, ssl.CERT_NONE if flag is True else ssl.CERT_REQUIRED)
 
     def test_wrong_pin_blocks_auth(self):
         self.target["fingerprint"] = "0" * 64
-        client = exporter.BMC(self.target, {"user": "fpreadonly", "pass": secrets.token_hex(8)}, 5)
+        client = exporter.BMC(self.target, {"user": "fpreadonly", "pass": secrets.token_hex(8)}, 5, insecure=True)
         client.conn = Mock()
         client.conn.sock = None
         sock = Mock()

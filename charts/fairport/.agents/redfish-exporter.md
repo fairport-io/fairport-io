@@ -9,6 +9,7 @@ Fairport installer. Keep Redfish disabled by default.
 
 - [x] Update the installer pin, patch version and component list.
 - [x] Build and test the installer and verify main selects all three components.
+- [x] Ship opt-in TLS verification bypass and verify the release chain.
 
 ## Agent verification
 
