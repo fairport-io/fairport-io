@@ -1,0 +1,107 @@
+{{- $rf := index .Values "redfish-exporter" }}
+{{- if $rf.enabled }}
+{{- $name := printf "%s-redfish-exporter" .Release.Name }}
+{{- $secret := (index .Values "prometheus-ipmi-exporter").configSecret }}
+{{- $config := pick $rf "profiles" "targets" "resources" "enums" "timeoutSeconds" "maxMembers" | mustToJson }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+data:
+  exporter.json: {{ $config | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  selector:
+    matchLabels: {app: {{ $name }}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}}
+      annotations:
+        checksum/config: {{ $config | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 25
+              preference:
+                matchExpressions:
+                  - {key: node-role.kubernetes.io/control-plane, operator: Exists}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      containers:
+        - name: redfish-exporter
+          image: {{ $rf.image | quote }}
+          ports:
+            - {name: http, containerPort: 9610}
+          readinessProbe:
+            httpGet: {path: /metrics, port: http}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}}
+        - name: credentials
+          secret:
+            secretName: {{ $rf.configSecret.name | default $secret.name | default "ipmi-secret" | quote }}
+            items:
+              - key: {{ $rf.configSecret.key | default $secret.key | default "config.yml" | quote }}
+                path: config.yml
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector: {app: {{ $name }}}
+  ports:
+    - {name: http, port: 9610, targetPort: http}
+{{- if .Capabilities.APIVersions.Has "networking.k8s.io/v1/NetworkPolicy" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels: {app: {{ $name }}}
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports: [{port: http}]
+{{- end }}
+{{- range $server, $target := $rf.targets }}
+{{- if and $target.profile (not (hasKey $rf.profiles $target.profile)) }}{{ fail "Unknown Redfish target profile" }}{{ end }}
+{{- if and $target.fingerprint (not (regexMatch "^[a-f0-9]{64}$" $target.fingerprint)) }}{{ fail "Invalid Redfish SHA-256 fingerprint" }}{{ end }}
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: {{ $name }}-{{ $server }}
+spec:
+  staticConfigs:
+    - targets: [{{ required "Missing Redfish target address" $target.address | quote }}]
+  metricsPath: /redfish
+  params:
+    module: [{{ $server | quote }}]
+  scrapeInterval: {{ $rf.scrapeInterval }}
+  scrapeTimeout: {{ $rf.scrapeTimeout }}
+  relabelings:
+    - {sourceLabels: [__address__], targetLabel: __param_target}
+    - {targetLabel: instance, replacement: {{ $server | quote }}}
+    - {targetLabel: job, replacement: redfish}
+    - {targetLabel: __address__, replacement: "{{ $name }}.{{ $.Release.Namespace }}.svc:9610"}
+{{- end }}
+{{- end }}

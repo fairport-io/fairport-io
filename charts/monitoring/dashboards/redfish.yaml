@@ -1,0 +1,88 @@
+uid: fairport-redfish
+title: Redfish hardware
+schemaVersion: 39
+time: {from: now-6h, to: now}
+refresh: 5m
+
+templating:
+  list:
+    - name: server
+      label: Server
+      type: query
+      refresh: 1
+      query: label_values(up{job="redfish"},instance)
+
+panels:
+  - id: 1
+    title: Scrape complete
+    type: stat
+    gridPos: {x: 0, "y": 0, w: 8, h: 4}
+    fieldConfig:
+      defaults:
+        unit: bool_yes_no
+        thresholds:
+          mode: absolute
+          steps:
+            - {color: red, value: null}
+            - {color: green, value: 1}
+    targets:
+      - refId: A
+        instant: true
+        expr: >-
+          min(redfish_scrape_complete{instance="$server"})
+          or (0 * min(up{job="redfish",instance="$server"}))
+
+  - id: 2
+    title: PCIe devices
+    type: stat
+    gridPos: {x: 8, "y": 0, w: 8, h: 4}
+    options: {colorMode: none}
+    targets:
+      - refId: A
+        instant: true
+        expr: max(redfish_resource{instance="$server",path=~".*/PCIeDevices",property="Members@odata.count"})
+
+  - id: 3
+    title: Critical entries on fetched log pages
+    type: stat
+    gridPos: {x: 16, "y": 0, w: 8, h: 4}
+    options: {colorMode: none}
+    targets:
+      - refId: A
+        instant: true
+        expr: sum(redfish_events{instance="$server",severity="Critical"})
+
+  - id: 4
+    title: System power
+    type: timeseries
+    gridPos: {x: 0, "y": 4, w: 8, h: 8}
+    fieldConfig:
+      defaults: {unit: watt}
+    targets:
+      - refId: A
+        legendFormat: Power
+        expr: >-
+          max(redfish_resource{instance="$server",property=~"Oem.Public.TotalPower|PowerConsumedWatts"})
+          or max(redfish_resource{instance="$server",property="PowerMetrics.AverageConsumedWatts"})
+
+  - id: 5
+    title: Hottest sensor
+    type: timeseries
+    gridPos: {x: 8, "y": 4, w: 8, h: 8}
+    fieldConfig:
+      defaults: {unit: celsius}
+    targets:
+      - refId: A
+        legendFormat: Peak
+        expr: max(redfish_resource{instance="$server",property="ReadingCelsius"})
+
+  - id: 6
+    title: Slowest fan
+    type: timeseries
+    gridPos: {x: 16, "y": 4, w: 8, h: 8}
+    fieldConfig:
+      defaults: {unit: rotrpm}
+    targets:
+      - refId: A
+        legendFormat: Minimum
+        expr: min(redfish_resource{instance="$server",array="Fans",property="Reading",units="RPM"})
