@@ -152,7 +152,17 @@ deploy:
 	if [ -f "Chart.yaml" ]; then \
 		RUN_CMD_IN_CONTAINER="echo $(REGISTRY_PASSWORD) | helm registry login -u $(REGISTRY_USERNAME) --password-stdin $(REGISTRY_ADDRESS)"; \
 		RUN_CMD_IN_CONTAINER="$$RUN_CMD_IN_CONTAINER && helm push *.tgz oci://$(REGISTRY_ADDRESS)/charts"; \
-		run_cmd "docker run --rm --entrypoint=/bin/sh $$ARTIFACT -c \"$$RUN_CMD_IN_CONTAINER\""; \
+		push_chart() { run_cmd "docker run --rm --entrypoint=/bin/sh $$ARTIFACT -c \"$$RUN_CMD_IN_CONTAINER\""; }; \
+		if ! output=$$(push_chart 2>&1); then \
+			printf '%s\n' "$$output" >&2; \
+			[[ $$output == *'failed to perform "Tag" on destination: sha256:'*': not found'* ]] || exit 1; \
+			warn "Registry could not resolve the uploaded manifest. Retrying the same chart once."; \
+			sleep 5; \
+			fail_if_artifact_exists; \
+			push_chart; \
+		else \
+			printf '%s\n' "$$output"; \
+		fi; \
 		exit 0; \
 	fi; \
 	run_cmd "docker buildx build --load $$DOCKER_ARGS --target build -t $$ARTIFACT --push ."; \

@@ -10,7 +10,8 @@ RUN helm dependency update && \
     helm package .
 
 FROM build AS test
-RUN helm template openebs . --namespace openebs > /tmp/rendered.yaml && \
+RUN helm show chart ./*.tgz | grep -Fx "version: $VERSION" && \
+    helm template openebs ./*.tgz --namespace openebs > /tmp/rendered.yaml && \
     grep -q 'name: openebs-hostpath$' /tmp/rendered.yaml && \
     grep -q 'name: local.csi.openebs.io$' /tmp/rendered.yaml && \
     ! grep -q 'name: snapshot-controller$' /tmp/rendered.yaml
