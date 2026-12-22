@@ -7,10 +7,15 @@ openebs:
         keep: false
   preUpgradeHook:
     enabled: false
+  lvm-localpv:
+    lvmController:
+      # RKE2 already runs the cluster-wide snapshot controller.
+      snapshotController:
+        enabled: false
   engines:
     local:
       lvm:
-        enabled: false
+        enabled: true
       zfs:
         enabled: false
       rawfile:
