@@ -7,6 +7,7 @@ import (
 	apps "k8s.io/api/apps/v1"
 	batch "k8s.io/api/batch/v1"
 	core "k8s.io/api/core/v1"
+	storage "k8s.io/api/storage/v1"
 	ext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	kerr "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -134,6 +135,26 @@ func TestLifecycle(t *testing.T) {
 		must(err)
 		return true
 	}
+	// A class with immediate binding could allocate on a different node.
+	class := &storage.StorageClass{ObjectMeta: m.ObjectMeta{Name: pool}}
+	if !get(class) {
+		t.Fatal("missing storage fixture")
+	}
+	must(c.Delete(ctx, class))
+	class.ResourceVersion = ""
+	class.UID = ""
+	class.VolumeBindingMode = ptr.To(storage.VolumeBindingImmediate)
+	must(c.Create(ctx, class))
+	reconcile()
+	reconcile()
+	if v.Status.Phase != "Blocked" || v.Status.NodeName != "" || !strings.Contains(v.Status.Conditions[0].Message, "WaitForFirstConsumer") {
+		t.Fatal(v.Status)
+	}
+	must(c.Delete(ctx, class))
+	class.ResourceVersion = ""
+	class.UID = ""
+	class.VolumeBindingMode = ptr.To(storage.VolumeBindingWaitForFirstConsumer)
+	must(c.Create(ctx, class))
 	var oldPV string
 	failWipe := false
 	advance := func(phase string) {

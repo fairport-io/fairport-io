@@ -212,6 +212,9 @@ func (a *run) step() error {
 	if class.Provisioner != "local.csi.openebs.io" || class.Parameters["storage"] != "lvm" || class.Parameters["volgroup"] != "fp_vm" || ptr.Deref(class.ReclaimPolicy, "") != "Delete" || !ptr.Deref(class.AllowVolumeExpansion, false) {
 		return fmt.Errorf("unexpected VM storage class")
 	}
+	if s.DiskID == "" && ptr.Deref(class.VolumeBindingMode, "") != storage.VolumeBindingWaitForFirstConsumer {
+		return fmt.Errorf("%s requires WaitForFirstConsumer for node-local storage", pool)
+	}
 	s.Phase = "Scheduling"
 	if s.NodeName == "" {
 		return a.reserve()

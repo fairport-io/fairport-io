@@ -13,6 +13,10 @@ stay on the hosts they serve. To clear the preference, set
 `fairport-vm-operator.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution`
 to `[]`. Set `fairport-vm-operator.tolerations` to `[]` to remove the toleration.
 
+See the [fresh-cluster checklist](FRESH-CLUSTER.md) for pre-join worker setup,
+declarative tenant enrollment and remaining hardware and image dependencies.
+A successful pilot restart does not establish clean-install readiness.
+
 ## Prerequisites
 
 - Install KubeVirt in `kubevirt`, Cilium enforcing CiliumNetworkPolicy and OpenEBS
@@ -27,7 +31,7 @@ to `[]`. Set `fairport-vm-operator.tolerations` to `[]` to remove the toleration
   `kubevirt.io/cpumanager=true`. On RKE2 set `nonroot-devices: true` on VM
   workers before starting the agent. Verify the generated containerd config
   has `device_ownership_from_security_context = true`.
-  The chart never formats a physical disk or sets qualification labels.
+  Helm never formats disks or labels nodes. The optional worker installer sets registration labels before first join.
 - Verify the approved HTTPS image URL and SHA-256. Allow the importer to fetch
   the image. Use a trusted image reference available in the operator and tenant
   namespaces. The release image must exist before enabling this chart.
@@ -79,18 +83,14 @@ IPv4 ranges in `spec.excludedCIDRs` on VMTenant before the first VM. Review all
 other policies and host exceptions. Changing an existing policy requires review.
 
 ```sh
+# Fresh cluster only. Provision the cpu-small worker first and use an isolated namespace.
+kubectl create namespace example-tenant
 helm upgrade --install fairport-vm-operator charts/fairport-vm-operator \
   -n fp-vm-system --create-namespace \
-  --set fairport-vm-operator.enabled=true \
+  -f charts/fairport-vm-operator/example-values.yaml \
   --set-string fairport-vm-operator.image="${OPERATOR_IMAGE:?set a trusted image reference}"
 
 examples=apps/fairport-vm-operator/examples
-kubectl apply -f "$examples/storage.yaml"
-kubectl apply -f "$examples/cpu.yaml"
-kubectl -n example-tenant create rolebinding fairport-vm-operator \
-  --clusterrole=fp-vm-system-fairport-vm-operator-tenant \
-  --serviceaccount=fp-vm-system:fairport-vm-operator
-kubectl label node "${WORKER:?set the qualified Kubernetes node name}" fp.ai/vm-qualified=cpu-small
 ```
 
 Copy `examples/cloud-init.yaml` outside Git. Replace the placeholder with an SSH

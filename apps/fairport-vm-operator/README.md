@@ -2,7 +2,8 @@
 
 Operator-only alpha. The Go controller uses controller-runtime and the KubeVirt API.
 The [chart](../../charts/fairport-vm-operator) installs four CRDs. Individual VMs
-are Kubernetes objects. No VM inventory, controller SSH login or Ansible run is needed.
+are Kubernetes objects. See the [fresh-cluster checklist](../../charts/fairport-vm-operator/FRESH-CLUSTER.md)
+for worker preparation, image requirements and the unattended acceptance test.
 
 ## API
 

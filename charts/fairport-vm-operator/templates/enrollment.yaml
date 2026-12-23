@@ -1,0 +1,50 @@
+{{- $op := index .Values "fairport-vm-operator" -}}
+{{- if $op.enabled }}
+{{- if $op.createStorageClass }}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: fp-vm-lvm
+provisioner: local.csi.openebs.io
+parameters:
+  storage: lvm
+  volgroup: fp_vm
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+{{- end }}
+{{- range $name, $spec := $op.profiles }}
+---
+apiVersion: compute.fp.ai/v1alpha1
+kind: VMProfile
+metadata:
+  name: {{ $name | quote }}
+spec: {{ toYaml $spec | nindent 2 }}
+{{- end }}
+{{- range $ns, $spec := $op.tenants }}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $ns)) (gt (len $ns) 63) (hasPrefix "kube-" $ns) (has $ns (list "default" "kubevirt" $.Release.Namespace)) }}
+{{- fail (printf "Invalid or reserved VM tenant namespace %q" $ns) }}
+{{- end }}
+---
+apiVersion: compute.fp.ai/v1alpha1
+kind: VMTenant
+metadata:
+  name: {{ $ns | quote }}
+spec: {{ toYaml $spec | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Release.Name }}
+  namespace: {{ $ns | quote }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $op.serviceAccount.name }}
+    namespace: {{ $.Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: {{ $.Release.Namespace }}-{{ $.Release.Name }}-tenant
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}
+{{- end }}
