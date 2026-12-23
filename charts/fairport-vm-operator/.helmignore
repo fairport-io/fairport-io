@@ -1,0 +1,4 @@
+./fairport-vm-operator-*.tgz
+.agents/
+
+AGENTS.md

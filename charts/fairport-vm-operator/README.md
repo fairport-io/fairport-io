@@ -1,0 +1,78 @@
+# Fairport VM operator
+
+Opt-in pilot. See [the API, lifecycle and tests](../../apps/fairport-vm-operator/README.md).
+Deploy only to an isolated, operator-managed cluster. Never grant customers
+access to the operator namespace, Kubernetes credentials, CRDs, Jobs, PVs or
+pod creation. The deployment runs unprivileged but can provision PVs and launch
+privileged worker helpers. Treat its image and service account as administrator
+assets. The tenant role includes access to Secrets in that namespace.
+
+## Prerequisites
+
+- Install KubeVirt in `kubevirt`, Cilium enforcing CiliumNetworkPolicy and OpenEBS
+  LVM LocalPV. Configure Kubernetes Secret encryption at rest on all API servers,
+  verify it against etcd and protect backups. The Helm flag is an operator
+  acknowledgement. The controller cannot inspect the API servers' storage encryption.
+- Qualify an idle worker with KVM, static CPU Manager, reserved host resources,
+  `kubevirt.io/cpumanager=true`, a dedicated thick `fp_vm` volume group, LVM2,
+  dm-crypt and cryptsetup, no swap, the approved `fp-virt` AppArmor profile
+  and non-root block device access. Reserve the worker for this pilot.
+  The chart never formats a physical disk or sets qualification labels.
+- Verify the approved HTTPS image URL and SHA-256. Allow the importer to fetch
+  the image. Use a trusted image reference available in the operator and tenant
+  namespaces. The release image must exist before enabling this chart.
+
+## Install a disposable CPU guest
+
+From the repository root, review the example files and select a qualified worker.
+The example is isolated from external guest traffic by default. To allow IPv4
+internet egress, configure `spec.internetAccess: true` and the site's excluded
+IPv4 ranges in `spec.excludedCIDRs` on VMTenant before the first VM. Review all
+other policies and host exceptions. Changing an existing policy requires review.
+
+```sh
+helm upgrade --install fairport-vm-operator charts/fairport-vm-operator \
+  -n fp-vm-system --create-namespace \
+  --set fairport-vm-operator.enabled=true \
+  --set fairport-vm-operator.secretEncryptionVerified=true \
+  --set-string fairport-vm-operator.image="${OPERATOR_IMAGE:?set a trusted image reference}"
+
+examples=apps/fairport-vm-operator/examples
+kubectl apply -f "$examples/storage.yaml"
+kubectl apply -f "$examples/cpu.yaml"
+kubectl -n example-tenant create rolebinding fairport-vm-operator \
+  --clusterrole=fp-vm-system-fairport-vm-operator-tenant \
+  --serviceaccount=fp-vm-system:fairport-vm-operator
+kubectl label node "${WORKER:?set the qualified Kubernetes node name}" fp.ai/vm-qualified=cpu-small
+```
+
+Copy `examples/cloud-init.yaml` outside Git. Replace the placeholder with an SSH
+public key. Point USER_DATA at the edited file, then create the immutable Secret.
+
+```sh
+kubectl -n example-tenant create secret generic userdata-default \
+  --from-file=userdata="${USER_DATA:?set the edited cloud-init file}" --dry-run=client -o yaml | \
+  kubectl patch --local -f - --type=merge -p '{"immutable":true}' -o yaml | kubectl create -f -
+kubectl apply --validate=strict -f "$examples/vm.yaml"
+kubectl -n example-tenant get fpvm -w
+```
+
+The umbrella chart leaves the release uninstalled. After publishing both
+artifacts, the equivalent opt-in under the Fairport chart is:
+
+```yaml
+values:
+  fairport-vm-operator:
+    enabled: true
+    fairport-vm-operator:
+      enabled: true
+      secretEncryptionVerified: true
+```
+
+Helm installs CRDs from `crds/` on initial install even if the standalone
+controller is disabled. Review CRD changes and apply them separately before
+upgrading. Finish deleting all managed VMs before disabling or uninstalling
+the operator. Never remove an enrolled tenant's RoleBinding before cleanup.
+Logical overwrite cannot sanitize remapped SSD blocks or backups. Host
+administrators can access unlocked disks. No production hardware has been
+qualified with this operator.

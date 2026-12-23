@@ -1,0 +1,123 @@
+# Fairport VM operator
+
+Operator-only alpha. The Go controller uses controller-runtime and the KubeVirt API.
+The [chart](../../charts/fairport-vm-operator) installs three CRDs. Individual VMs
+are Kubernetes objects. No VM inventory, controller SSH login or Ansible run is needed.
+
+## API
+
+| Object | Scope | Purpose |
+| --- | --- | --- |
+| VMProfile | Cluster | Approved image URL and digest, placement constraints and resource ceilings |
+| VMTenant | Cluster | Name equals the enrolled namespace, profile allowlist and frontend policy |
+| FairportVM (fpvm) | Namespace | One guest, bootstrap Secret reference, overrides and desired state |
+
+Start with [the CPU profile and tenant](examples/cpu.yaml) and [guest](examples/vm.yaml).
+The API accepts the following fields in `spec`.
+
+| Field | Default or rule |
+| --- | --- |
+| profile | Required, present in the tenant allowlist |
+| cloudInit.userDataSecretRef.name | Required immutable Secret in the guest namespace with a `userdata` key |
+| runStrategy | Always or Halted, defaults to Always |
+| reimageGeneration | 0, increase explicitly on a stopped VM to wipe and replace its root |
+| nodeSelector | Merge with profile, conflicting labels rejected |
+| affinity, tolerations | Inherit profile unless supplied, mandatory anti-affinity is appended |
+| domain.resources.requests and limits | cpu, memory and gpu. One side implies the other. Whole CPUs, no overcommit |
+| storage.rootDisk.size | Inherit profile or 128Gi. Whole GiB from 8 to 65536, one extra GiB for LUKS2 |
+
+The scheduler reserves an available Ready node matching the profile's
+`fp.ai/vm-qualified` selector. The hostname label must equal its Kubernetes name.
+Required node affinity and taints are checked during selection. Kubernetes evaluates
+pod affinity and available capacity when scheduling. Prefer explicit hostname selection
+for a canary. A reservation survives a stop. A replacement node UID blocks reuse.
+
+Profiles can set `spec.accelerators.gpuResource`, `fabricResource` and `fabricCount`
+alongside the template's GPU count. A positive count must match the entire advertised
+device pool. These generate KubeVirt GPU and host device entries. Device mapping has
+only been unit tested. Large PCI apertures, NVSwitch, NUMA, vendor drivers, hardware
+recovery and near-bare-metal performance need separate qualification. No RDMA,
+confidential mode, hardware attestation or hooks are implemented in this alpha.
+
+## Lifecycle
+
+Use a dedicated cluster and follow the [install guide](../../charts/fairport-vm-operator/README.md).
+Each allocation gets a fresh immutable 32-byte key in the operator namespace.
+OpenEBS owns the raw encrypted PVC. The tenant receives a UID-bound block
+claim backed by a local decrypted device. The unprivileged importer verifies the
+image digest in memory. A worker Deployment reopens the device after a restart.
+Only the privileged format and unlock containers mount the key.
+
+```sh
+kubectl get fpvm -A
+kubectl -n example-tenant describe fpvm guest
+kubectl -n example-tenant patch fpvm guest --type=merge -p '{"spec":{"runStrategy":"Halted"}}'
+kubectl -n example-tenant wait fpvm/guest --for=jsonpath='{.status.phase}'=Stopped --timeout=10m
+kubectl -n example-tenant patch fpvm guest --type=merge -p '{"spec":{"storage":{"rootDisk":{"size":"20Gi"}}}}'
+kubectl -n example-tenant wait fpvm/guest --for=jsonpath='{.status.capacityGiB}'=20 --timeout=10m
+kubectl -n example-tenant patch fpvm guest --type=merge -p '{"spec":{"runStrategy":"Always"}}'
+```
+
+Verify guest filesystem growth separately. `Running` means KubeVirt reported ready.
+Check SSH and cloud-init inside the guest. For permanent replacement, first halt
+and wait for Stopped. Increment `spec.reimageGeneration` once and wait for the
+new disk to reach Stopped. This destroys data and rotates the key. A new image or
+bootstrap Secret requires a planned reimage. Keep profiles versioned and stable.
+
+Deleting the FairportVM permanently wipes the logical LV, verifies readback,
+then deletes storage and key and releases the reservation. A failed wipe blocks
+deletion. Investigate the named Job and underlying device before retrying a
+failed Job. Never delete a finalizer, key, namespace, PVC or node to bypass
+cleanup. Never remove a live import or format Job. Keep the tenant binding
+until all guest finalizers have completed. Tenant networking persists after deletion.
+
+## Development
+
+From this directory with Go 1.25.14 or a compatible container, run
+`./dev.sh test`, `./dev.sh integration` and `./dev.sh generate` after API changes.
+The integration test loads the chart CRDs and example requests into envtest
+with real etcd and kube-apiserver. KubeVirt and Cilium use stub CRDs. The test
+simulates CSI, garbage collection, Job completion and VM readiness. No VM boots.
+It checks contention, recovery without in-memory state, stop/start, expansion,
+reimage, key rotation and cleanup with an injected wipe failure.
+
+For incremental edits use a persistent disposable builder from the repository root.
+
+```sh
+docker run -d --name fpvm-dev -v "$PWD:/repo" -w /repo/apps/fairport-vm-operator golang:1.25-bookworm sleep infinity
+docker exec fpvm-dev ./dev.sh test
+docker exec fpvm-dev ./dev.sh integration
+docker rm -f fpvm-dev
+```
+
+Use `make build && make test` in the app and both chart directories for packaging.
+For local controller debugging, `./dev.sh run` uses the active kubeconfig and
+requires POD_NAMESPACE, HELPER_IMAGE and SECRET_ENCRYPTION_VERIFIED=true.
+Only use an isolated pilot cluster. The process performs real writes.
+
+## Private guest SSH
+
+Set `spec.access.ssh.enabled: true` as in [the example](examples/vm.yaml).
+Default is false. The controller creates a ClusterIP Service for TCP/22
+selecting the guest's launcher by the FairportVM UID. It reports the private
+DNS name under `status.sshHost`. The Service survives stop/start and reimage.
+Disabling the option removes the Service, without disabling sshd in the guest
+or changing the tenant's peer traffic. The SSH username and public key come
+from the user's cloud-init. Never put private keys in user data.
+
+For an operator test with the example's guest account, use two terminals.
+
+```sh
+kubectl -n example-tenant port-forward --address 127.0.0.1 service/ssh-guest 2222:22
+ssh -o HostKeyAlias=guest.example-tenant -p 2222 guest@127.0.0.1
+```
+
+Verify the guest's SSH host key on first use and again after reimaging. This
+administrative tunnel requires Kubernetes permissions. An enrolled bastion
+can later connect to the Service DNS name on port 22 after the platform
+authorizes its specific source identity in the tenant ingress policy. The
+Service alone grants no cross-tenant policy exception or public ingress.
+
+On isolated CPU smoke workers without CPU Manager static pinning, an admin
+can set `VMProfile.spec.dedicatedCPUPlacement: false` and omit the CPU Manager
+selector. Placement defaults to dedicated and remains mandatory for GPUs.

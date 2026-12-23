@@ -1,0 +1,18 @@
+fairport-vm-operator:
+  enabled: false
+  secretEncryptionVerified: false
+  image: ghcr.io/fairport-io/apps/fairport-vm-operator:0.1.0
+  imagePullPolicy: IfNotPresent
+  replicaCount: 1
+  serviceAccount:
+    create: true
+    name: fairport-vm-operator
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

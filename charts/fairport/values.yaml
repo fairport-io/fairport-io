@@ -236,6 +236,16 @@ helmfile:
     atomic: true
     wait: true
     values: [ "helmfile-values.yaml.gotmpl" ]
+  - name: fairport-vm-operator
+    installed: false
+    namespace: fp-vm-system
+    createNamespace: true
+    chart: oci://ghcr.io/fairport-io/charts/fairport-vm-operator
+    version: 0.1.0
+    atomic: true
+    wait: true
+    needs: [ "kubevirt/kubevirt", "openebs/openebs" ]
+    values: [ "helmfile-values.yaml.gotmpl" ]
   ############
   # Database #
   ############

@@ -1,0 +1,26 @@
+apiVersion: compute.fp.ai/v1alpha1
+kind: FairportVM
+metadata:
+  name: guest
+  namespace: example-tenant
+spec:
+  access:
+    ssh:
+      enabled: true
+  profile: cpu-small
+  runStrategy: Always
+  reimageGeneration: 0
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  domain:
+    resources:
+      requests:
+        cpu: "2"
+        memory: 4Gi
+  storage:
+    rootDisk:
+      size: 16Gi
+  cloudInit:
+    userDataSecretRef:
+      name: userdata-default
