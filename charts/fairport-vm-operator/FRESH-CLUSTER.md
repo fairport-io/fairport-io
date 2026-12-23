@@ -91,8 +91,8 @@ Keep the operator disabled globally unless deploying it.
 Reimage a disposable worker, install from published artifacts and provision a
 fresh guest using only the approved values, bootstrap Secret and FairportVM.
 Verify SSH, GPU topology and disk identity, stop to verify the mapping closes,
-then start and verify data and key identity. Test reboot recovery separately
-on an idle worker after releasing reservations.
+then start and verify data and key identity. Test reboot recovery with a stopped, reserved guest.
+Confirm the reservation, disk and key remain unchanged after startup.
 Destroy the disposable VM and verify wipe completion and release of the key,
 claims and reservation. Any host SSH fix, live patch or local image import
 means the unattended test failed.

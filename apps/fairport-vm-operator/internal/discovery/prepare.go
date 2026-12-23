@@ -69,9 +69,16 @@ func Prepare() error {
 		if err := host(`
   modprobe vfio-pci
   command -v fuser >/dev/null
-  for dev in /dev/nvidia* /dev/dri/* /dev/vfio/* /dev/infiniband/*; do
-    if test -c "$dev" && fuser "$dev"; then echo "busy device $dev" >&2; exit 1; fi
+  for attempt in {1..60}; do
+    busy=
+    for dev in /dev/nvidia* /dev/dri/* /dev/vfio/* /dev/infiniband/*; do
+      if test -c "$dev" && fuser "$dev"; then busy=$dev; break; fi
+    done
+    if test -z "$busy"; then exit 0; fi
+    sleep 2
   done
+  echo "busy device $busy" >&2
+  exit 1
   `); err != nil {
 			return err
 		}

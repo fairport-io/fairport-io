@@ -128,16 +128,21 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 	if size == "" {
 		size = b.Storage.RootDisk.Size
 	}
+	n, err := diskSize(size)
+	x.Storage = api.Storage{}
+	return x, n, err
+}
+
+func diskSize(size string) (int64, error) {
 	if size == "" {
 		size = "128Gi"
 	}
 	q, err := resource.ParseQuantity(size)
 	n, exact := q.AsInt64()
 	if err != nil || !exact || n%gib != 0 || n < 8*gib || n > 65536*gib {
-		return x, 0, fmt.Errorf("expected 8–65536 whole GiB")
+		return 0, fmt.Errorf("expected 8–65536 whole GiB")
 	}
-	x.Storage = api.Storage{}
-	return x, n / gib, nil
+	return n / gib, nil
 }
 
 func (p plan) hash(profile string) string {

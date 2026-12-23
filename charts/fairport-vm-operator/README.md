@@ -46,9 +46,10 @@ Only grant the operator access to trusted tenant namespaces.
 Use this on a dedicated, drained Ubuntu worker with AppArmor ABI 4, KVM,
 swap disabled, a dedicated thick `fp_vm` VG, LVM2, kmod, procps, psmisc
 and a working IOMMU. Require NodeRestriction admission and restrict node
-edits and VMProfiles to administrators. Pick a reviewed profile with
-`fp.ai/vm-qualified` set to the target pool. The profile supplies the resource
-names and whole-device counts. The worker supplies the PCI IDs.
+edits and VMProfiles to administrators. Create the approved VMProfiles first.
+Keep `fp.ai/vm-qualified` in each profile's node selector. The controller
+sets this pool label on the node after preparation. No operator enrollment
+labels should be set by the kubelet.
 
 ```yaml
 fairport-vm-operator:
@@ -57,20 +58,33 @@ fairport-vm-operator:
     enabled: true
 ```
 
-This grants the manager cluster-wide pod listing and node patch access,
-plus permission to patch KubeVirt in its namespace. Review the cluster-wide
+This lets the manager list pods and profiles, read OpenEBS LVMNodes,
+verify disk helper ReplicaSets, patch nodes and patch KubeVirt in its namespace. Review the cluster-wide
 PCI allowlist impact first. Do not run another binder or a GitOps writer
 that resets the same array. Keep the node cordoned throughout preparation.
 
 ```sh
 kubectl cordon "$WORKER"
 # Drain workloads and stop any host GPU consumers before enrollment.
-kubectl label node "$WORKER" "fp.ai.node-restriction.kubernetes.io/vm-host=$PROFILE"
+kubectl label node "$WORKER" fairport.ai.node-restriction.kubernetes.io/vm-host=true
 kubectl get fpvmhost "$WORKER" -w
 # Only after the reason is Prepared, review the devices and uncordon.
 kubectl uncordon "$WORKER"
 kubectl wait --for=jsonpath='{.status.ready}'=true "fpvmhost/$WORKER" --timeout=3m
 ```
+
+Only the exact value `"true"` enrolls a worker. Leave `fairport.io/vm=true`
+for the legacy binder on separate workers. Using both prevents preparation.
+
+The operator checks selectors, required affinity, taints, CPU and memory,
+dedicated CPU policy, GPU and fabric counts, isolation and PCI mappings.
+It reads `fp_vm` capacity from the worker's LVMNode in `openebs`, including
+1 GiB for encryption. Equivalent profiles can share a pool. Conflicting
+pools or mappings yield `AmbiguousProfiles`. No match yields
+`NoCompatibleProfile`. On first registration, a resource name alone
+cannot identify a model. To distinguish same-count models before a mapping
+exists, set the VMProfile annotation `compute.fp.ai/gpu-selector` to the
+GPU selector from the inventory or use a stable hardware node selector.
 
 The scanner remains read-only. The manager checks reservations and pods,
 applies GPU Operator and DRA exclusions on accelerator workers, then starts
@@ -90,13 +104,27 @@ and just the assigned block device. This requires group read/write access
 on both LV and decrypted device and a runtime that preserves it. Verify a
 disposable guest before admitting customers. No runtime files are modified.
 
-A failed Job can leave partial host changes. Keep the worker cordoned,
-inspect the Job and host, then delete the failed Job to retry. Removing a
-label does not reverse bindings, profile installation, exclusions or shared
-PCI mappings. Retire guests and reservations before changing enrollment,
-rebooting or disabling this feature. Preparation is boot-specific. After a
-reboot keep the worker cordoned for requalification. The operator never
-drains, uncordons or reboots a node.
+### Reboots and withdrawal
+
+After a reboot, the operator compares the hardware with the prior enrollment
+and checks any reservation against the VM UID, node UID and profile. It uses
+a temporary NoSchedule taint on an uncordoned worker while restoring the
+same configuration. It leaves an administrator's cordon intact. It waits for
+competing GPU DaemonSets and blocks on active workloads. Host processes get
+two minutes to release devices. A failed Job can leave partial changes.
+Inspect the Job and host before deleting the failed Job to retry.
+
+```sh
+kubectl label node "$WORKER" fairport.ai.node-restriction.kubernetes.io/vm-host-
+```
+
+Removal or `"false"` prevents new placements. Existing guests stay in place
+and can be stopped or deleted. Release their reservations through the normal
+VM lifecycle to finish withdrawal. The operator removes its qualification
+labels and leaves VFIO, GPU exclusions, AppArmor and shared PCI mappings in
+place. Restore host drivers in a separate maintenance window. Retire managed
+workers before disabling preparation. The operator never drains, uncordons
+or reboots a node.
 
 ## Inspect a worker
 

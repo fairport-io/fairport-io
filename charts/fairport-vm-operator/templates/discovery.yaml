@@ -30,7 +30,7 @@ spec:
                   - {key: compute.fp.ai/discovery, operator: In, values: ["true"]}
 {{- if $prepare }}
               - matchExpressions:
-                  - {key: fp.ai.node-restriction.kubernetes.io/vm-host, operator: Exists}
+                  - {key: fairport.ai.node-restriction.kubernetes.io/vm-host, operator: In, values: ["true"]}
 {{- end }}
       tolerations:
         - operator: Exists

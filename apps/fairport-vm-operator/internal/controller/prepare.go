@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	api "github.com/fairport-io/fairport-io/apps/fairport-vm-operator/api/v1alpha1"
 	"github.com/fairport-io/fairport-io/apps/fairport-vm-operator/internal/discovery"
+	apps "k8s.io/api/apps/v1"
 	batch "k8s.io/api/batch/v1"
 	core "k8s.io/api/core/v1"
 	kerr "k8s.io/apimachinery/pkg/api/errors"
@@ -22,13 +24,15 @@ import (
 )
 
 // NodeRestriction protects enrollment from kubelet self-authorization.
-const protected = "fp.ai.node-restriction.kubernetes.io/"
+const protected = "fairport.ai.node-restriction.kubernetes.io/"
 const enrollment = protected + "vm-host"
+const recoveryTaint = protected + "recovering"
+const hardware = protected + "hardware"
 const prepared = protected + "prepared"
 const diskGroup = protected + "disk-group"
 
 func preparationID(n *core.Node) string {
-	digest := sha256.Sum256([]byte(string(n.UID) + "/" + n.Status.NodeInfo.BootID + "/" + n.Labels[enrollment]))
+	digest := sha256.Sum256([]byte(string(n.UID) + "/" + n.Status.NodeInfo.BootID))
 	return fmt.Sprintf("prepare-%x", digest[:16])
 }
 
@@ -84,13 +88,28 @@ func mappings(p *api.VMProfile, devices []discovery.Device, existing []kv.PciHos
 	return add, nil
 }
 
-func (r *HostReconciler) idle(ctx context.Context, n *core.Node) error {
-	if !n.Spec.Unschedulable {
-		return fmt.Errorf("cordon and drain the worker first")
+func (r *HostReconciler) reservation(ctx context.Context, n *core.Node) (*api.FairportVM, error) {
+	lock := &core.ConfigMap{}
+	err := r.Get(ctx, client.ObjectKey{Namespace: "kubevirt", Name: "vm-" + n.Name}, lock)
+	if kerr.IsNotFound(err) {
+		return nil, nil
 	}
-	err := r.Get(ctx, client.ObjectKey{Namespace: "kubevirt", Name: "vm-" + n.Name}, &core.ConfigMap{})
-	if !kerr.IsNotFound(err) {
-		return fmt.Errorf("cannot establish absence of reservation: %v", err)
+	if err != nil {
+		return nil, err
+	}
+	v := &api.FairportVM{}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: lock.Data["tenant"], Name: lock.Data["vm"]}, v); err != nil {
+		return nil, err
+	}
+	if !ptr.Deref(lock.Immutable, false) || v.UID == "" || string(v.UID) != lock.Labels[owner] || v.Status.NodeName != n.Name || v.Status.NodeUID != string(n.UID) || v.DeletionTimestamp != nil {
+		return nil, fmt.Errorf("unverified worker reservation")
+	}
+	return v, nil
+}
+
+func (r *HostReconciler) idle(ctx context.Context, n *core.Node, reserved *api.FairportVM, waitGPU bool) error {
+	if !n.Spec.Unschedulable && !recovering(n) {
+		return fmt.Errorf("cordon and drain the worker first")
 	}
 	var pods core.PodList
 	if err := r.List(ctx, &pods, client.MatchingFields{"spec.nodeName": n.Name}); err != nil {
@@ -102,6 +121,23 @@ func (r *HostReconciler) idle(ctx context.Context, n *core.Node) error {
 			continue
 		}
 		parent := m.GetControllerOf(p)
+		if reserved != nil && reserved.Status.DiskID != "" && p.Namespace == r.Namespace && p.Labels["compute.fp.ai/disk"] == reserved.Status.DiskID && parent != nil && parent.Kind == "ReplicaSet" {
+			rs := &apps.ReplicaSet{}
+			if err := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: parent.Name}, rs); err != nil {
+				return err
+			}
+			deployment := &apps.Deployment{}
+			if err := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: "fp-" + reserved.Status.DiskID}, deployment); err != nil {
+				return err
+			}
+			if m.IsControlledBy(p, rs) && m.IsControlledBy(rs, deployment) && deployment.Labels[owner] == string(reserved.UID) {
+				continue
+			}
+			return fmt.Errorf("unverified disk helper")
+		}
+		if waitGPU && parent != nil && parent.Kind == "DaemonSet" && gpuOperand(parent.Name) {
+			return fmt.Errorf("waiting for accelerator daemon %s", parent.Name)
+		}
 		if parent == nil || parent.Kind != "DaemonSet" || parent.APIVersion != "apps/v1" || len(p.Spec.ResourceClaims) > 0 {
 			return fmt.Errorf("worker has active workload %s/%s", p.Namespace, p.Name)
 		}
@@ -116,6 +152,30 @@ func (r *HostReconciler) idle(ctx context.Context, n *core.Node) error {
 		}
 	}
 	return nil
+}
+
+func gpuOperand(name string) bool {
+	for _, part := range []string{"nvidia-driver", "nvidia-device-plugin", "nvidia-dra", "nvidia-container-toolkit", "nvidia-dcgm", "nvidia-operator-validator", "gpu-feature-discovery", "nvidia-vfio", "nvidia-vgpu", "nvidia-mig", "nvidia-fabricmanager", "nvidia-vm"} {
+		if strings.Contains(name, part) {
+			return true
+		}
+	}
+	return false
+}
+
+func ourTaint(t core.Taint) bool {
+	return t.Key == recoveryTaint && t.Value == "true" && t.Effect == core.TaintEffectNoSchedule
+}
+func recovering(n *core.Node) bool {
+	return n.Labels[prepared] != "" && slices.ContainsFunc(n.Spec.Taints, ourTaint)
+}
+
+func fingerprint(devices []discovery.Device) string {
+	hash := sha256.New()
+	for _, d := range devices {
+		fmt.Fprintf(hash, "%s/%s/%s;", d.Address, d.Selector, d.Role)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)[:16])
 }
 
 func (r *HostReconciler) preparationJob(n *core.Node, name string, devices []discovery.Device) *batch.Job {
@@ -143,7 +203,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 	if s.Reason == "InvalidInventory" || !fresh(*s, time.Now()) || n.Status.NodeInfo.BootID == "" || n.Labels[hostLabel] != n.Name || n.Labels["kubernetes.io/os"] != "linux" {
 		return "WaitingForWorker", nil
 	}
-	for _, key := range []string{"node-role.kubernetes.io/control-plane", "node-role.kubernetes.io/master", "node-role.kubernetes.io/etcd", "fairport.io/vm"} {
+	for _, key := range []string{"node-role.kubernetes.io/control-plane", "node-role.kubernetes.io/master", "node-role.kubernetes.io/etcd"} {
 		if _, ok := n.Labels[key]; ok {
 			return "IneligibleWorker", nil
 		}
@@ -157,21 +217,18 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 	if !ready {
 		return "NodeUnavailable", nil
 	}
-	profile := &api.VMProfile{}
-	if err := r.Get(ctx, client.ObjectKey{Name: n.Labels[enrollment]}, profile); err != nil {
-		return "ProfileUnavailable", err
+	if n.Labels["fairport.io/vm"] == "true" {
+		return "LegacyBinderConflict", nil
 	}
-	poolName := profile.Spec.Template.Spec.NodeSelector[qualifiedLabel]
-	if poolName == "" || len(validation.IsValidLabelValue(poolName)) != 0 || n.Labels[qualifiedLabel] != "" && n.Labels[qualifiedLabel] != poolName {
-		return "PoolConflict", nil
+	if n.Labels[enrollment] != "true" {
+		return "NotEnrolled", nil
 	}
-	for key, value := range profile.Spec.Template.Spec.NodeSelector {
-		if key != qualifiedLabel {
-			actual, ok := n.Labels[key]
-			if !ok || actual != value {
-				return "ProfileSelectorMismatch", nil
-			}
-		}
+	reserved, err := r.reservation(ctx, n)
+	if err != nil {
+		return "ReservationConflict", err
+	}
+	if reserved != nil && n.Labels[prepared] == "" {
+		return "DrainRequired", nil
 	}
 	devices, err := discovery.Candidates(s.Inventory)
 	if err != nil {
@@ -182,18 +239,40 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 	if hd != nil {
 		existing = hd.PciHostDevices
 	}
-	add, err := mappings(profile, devices, existing)
+	var profiles api.VMProfileList
+	if err := r.List(ctx, &profiles); err != nil {
+		return "ProfilesUnavailable", err
+	}
+	capacity, err := capacityGiB(ctx, r.Client, n.Name, reserved != nil)
 	if err != nil {
-		return "DeviceMappingConflict", err
+		return "StorageUnavailable", err
+	}
+	poolName, add, reason := selectPool(n, profiles.Items, devices, existing, capacity, reserved)
+	if reason != "" {
+		return reason, nil
 	}
 	id := preparationID(n)
+	done := n.Labels[prepared] == id
+	if n.Labels[prepared] != "" {
+		if n.Labels[hardware] != fingerprint(devices) {
+			return "HardwareChanged", nil
+		}
+		if !done && !n.Spec.Unschedulable && !recovering(n) {
+			if slices.ContainsFunc(n.Spec.Taints, func(t core.Taint) bool { return t.Key == recoveryTaint }) {
+				return "TaintConflict", nil
+			}
+			before := n.DeepCopy()
+			n.Spec.Taints = append(n.Spec.Taints, core.Taint{Key: recoveryTaint, Value: "true", Effect: core.TaintEffectNoSchedule})
+			return "Recovering", r.Patch(ctx, n, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
+		}
+	}
 	labels := map[string]string{}
 	if len(devices) > 0 {
 		labels = exclusions()
 	}
 	for key, value := range labels {
 		if n.Labels[key] != value {
-			if err := r.idle(ctx, n); err != nil {
+			if err := r.idle(ctx, n, reserved, false); err != nil {
 				return "DrainRequired", err
 			}
 			before := n.DeepCopy()
@@ -203,12 +282,12 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 			return "ExcludingGPUOperators", r.Patch(ctx, n, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 		}
 	}
-	done := n.Labels[prepared] == id
+
 	job := &batch.Job{}
 	if !done {
 		err = r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: id}, job)
 		if kerr.IsNotFound(err) {
-			if err := r.idle(ctx, n); err != nil {
+			if err := r.idle(ctx, n, reserved, len(devices) > 0); err != nil {
 				return "DrainRequired", err
 			}
 			return "PreparingWorker", r.Create(ctx, r.preparationJob(n, id, devices))
@@ -234,7 +313,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		}
 	}
 	if len(add) > 0 {
-		if err := r.idle(ctx, n); err != nil {
+		if err := r.idle(ctx, n, reserved, len(devices) > 0); err != nil {
 			return "DrainRequired", err
 		}
 		before := k.DeepCopy()
@@ -266,7 +345,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		}
 		return "", nil
 	}
-	if err := r.idle(ctx, n); err != nil {
+	if err := r.idle(ctx, n, reserved, len(devices) > 0); err != nil {
 		return "DrainRequired", err
 	}
 	var pods core.PodList
@@ -289,9 +368,42 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		}
 		before := n.DeepCopy()
 		n.Labels[prepared] = id
+		n.Labels[hardware] = fingerprint(devices)
+		n.Spec.Taints = slices.DeleteFunc(n.Spec.Taints, ourTaint)
 		n.Labels[diskGroup] = term.Message
 		n.Labels[qualifiedLabel] = poolName
 		return "Prepared", r.Patch(ctx, n, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 	}
 	return "MissingJobResult", nil
+}
+
+// Withdrawal removes placement authority only. A separate maintenance window
+// owns driver restoration and shared KubeVirt permissions.
+func (r *HostReconciler) withdraw(ctx context.Context, n *core.Node) (string, error) {
+	job := &batch.Job{}
+	err := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: preparationID(n)}, job)
+	if err == nil && m.IsControlledBy(job, n) {
+		if err := r.Delete(ctx, job, client.Preconditions{UID: &job.UID}, client.PropagationPolicy(m.DeletePropagationForeground)); err != nil {
+			return "WithdrawalBlocked", err
+		}
+	} else if err != nil && !kerr.IsNotFound(err) {
+		return "WithdrawalBlocked", err
+	}
+	if n.Labels[prepared] == "" {
+		return "NotEnrolled", nil
+	}
+	lock := &core.ConfigMap{}
+	err = r.Get(ctx, client.ObjectKey{Namespace: "kubevirt", Name: "vm-" + n.Name}, lock)
+	if err == nil {
+		return "Draining", nil
+	}
+	if !kerr.IsNotFound(err) {
+		return "WithdrawalBlocked", err
+	}
+	before := n.DeepCopy()
+	for _, key := range []string{prepared, qualifiedLabel, diskGroup, hardware} {
+		delete(n.Labels, key)
+	}
+	n.Spec.Taints = slices.DeleteFunc(n.Spec.Taints, ourTaint)
+	return "Retired", r.Patch(ctx, n, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 }

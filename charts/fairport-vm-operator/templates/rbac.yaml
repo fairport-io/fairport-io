@@ -37,6 +37,12 @@ rules:
     verbs: [update]
 {{- end }}
 {{- if $prepare }}
+  - apiGroups: ["compute.fp.ai"]
+    resources: [vmprofiles]
+    verbs: [list]
+  - apiGroups: ["local.openebs.io"]
+    resources: [lvmnodes]
+    verbs: [get]
   - apiGroups: [""]
     resources: [nodes]
     verbs: [patch]
@@ -113,6 +119,11 @@ rules:
     verbs: [get, create, delete]
 {{- else }}
 {{- if $op.discovery.enabled }}
+{{- if $prepare }}
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get]
+{{- end }}
   - apiGroups: [apps]
     resources: [daemonsets]
     resourceNames: ["{{ $.Release.Name }}-discovery"]

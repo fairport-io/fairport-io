@@ -41,7 +41,16 @@ func (r *HostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err != nil && !kerr.IsNotFound(err) {
 		return ctrl.Result{}, err
 	}
-	managed := r.AppArmor != "" && n.Labels[enrollment] != ""
+	managed := r.AppArmor != "" && n.Labels[enrollment] == "true"
+	if r.AppArmor != "" && !managed && err == nil && m.IsControlledBy(h, n) && n.DeletionTimestamp == nil && (n.Labels[prepared] != "" || h.Status.Reason == "PreparingWorker" || h.Status.Reason == "RegisteringDevices" || h.Status.Reason == "WaitingForDeviceCapacity") {
+		reason, withdrawErr := r.withdraw(ctx, n)
+		h.Status.Ready = false
+		h.Status.Reason = reason
+		if err := r.Status().Update(ctx, h); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{RequeueAfter: 10 * time.Second}, withdrawErr
+	}
 	if (!managed && n.Labels[qualifiedLabel] == "" && n.Labels[discoverLabel] != "true") || n.DeletionTimestamp != nil {
 		if err == nil && m.IsControlledBy(h, n) {
 			return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, h, client.Preconditions{UID: &h.UID}))
@@ -189,8 +198,9 @@ func (a *run) eligible(n *core.Node) (bool, error) {
 		return false, nil
 	}
 	hw := a.p.Accelerators
-	managed := n.Labels[enrollment] != "" || n.Labels[prepared] != ""
-	if managed && (!a.Preparation || n.Labels[enrollment] == "" || n.Labels[prepared] != preparationID(n)) {
+	_, hasLabel := n.Labels[enrollment]
+	managed := hasLabel || n.Labels[prepared] != ""
+	if managed && (!a.Preparation || n.Labels[enrollment] != "true" || n.Labels["fairport.io/vm"] == "true" || n.Labels[prepared] != preparationID(n)) {
 		return false, nil
 	}
 	if !managed && (hw == nil || !a.Discovery) {
@@ -205,6 +215,12 @@ func (a *run) eligible(n *core.Node) (bool, error) {
 		return false, nil
 	}
 	if managed {
+		if a.s.DiskID == "" {
+			free, err := capacityGiB(a.ctx, a.Client, n.Name, false)
+			if err != nil || free < a.requestGiB+1 {
+				return false, err
+			}
+		}
 		gid, err := strconv.ParseInt(n.Labels[diskGroup], 10, 32)
 		if err != nil || gid <= 0 {
 			return false, nil
@@ -215,6 +231,9 @@ func (a *run) eligible(n *core.Node) (bool, error) {
 		return s.Fabric == 0, nil
 	}
 	for _, d := range s.Devices {
+		if a.gpuSelector != "" && d.Role == "gpu" && !strings.EqualFold(a.gpuSelector, d.Selector) {
+			return false, nil
+		}
 		if managed && (d.Role == "gpu" || d.Role == "fabric") && d.Resource == "" {
 			return false, nil
 		}

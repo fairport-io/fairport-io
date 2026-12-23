@@ -79,6 +79,9 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 	}
 	selector := a.p.DeepCopy().NodeSelector
 	selector[hostLabel] = a.s.NodeName
+	if a.diskGID != nil {
+		selector[enrollment] = "true"
+	}
 	affinity := a.p.Affinity.DeepCopy()
 	if affinity == nil {
 		affinity = &core.Affinity{}

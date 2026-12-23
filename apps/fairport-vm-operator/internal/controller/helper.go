@@ -48,6 +48,10 @@ func (a *run) pod(action string) core.PodTemplateSpec {
 		}
 	}
 	spec := core.PodSpec{NodeSelector: map[string]string{hostLabel: a.s.NodeName}, Tolerations: a.p.Tolerations, AutomountServiceAccountToken: ptr.To(false), Volumes: volumes, RestartPolicy: core.RestartPolicyNever}
+	if a.Preparation && (action == "close" || action == "wipe") {
+		// Releasing a reservation must remain possible during recovery.
+		spec.Tolerations = append(spec.Tolerations, core.Toleration{Key: recoveryTaint, Operator: core.TolerationOpEqual, Value: "true", Effect: core.TaintEffectNoSchedule})
+	}
 	if action == "open" {
 		spec.RestartPolicy = core.RestartPolicyAlways
 		spec.TerminationGracePeriodSeconds = ptr.To(int64(3))

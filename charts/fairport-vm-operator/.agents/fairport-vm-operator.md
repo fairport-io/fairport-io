@@ -58,3 +58,13 @@ A disposable containerd CRI test with ownership overrides off verified UID
 107 read/write and QCOW2 conversion using the block device group. Physical
 GPU rebinding, host AppArmor loading and a complete encrypted guest on a
 fresh worker still need hardware qualification.
+
+## Agent Plan for boolean enrollment
+
+- [x] Match profiles, available hardware and OpenEBS storage without per-node profile labels.
+- [x] Gate initial enrollment, withdrawal, GPU consumers and boot recovery with reservations.
+- [x] Verify disabled upgrades, mixed hardware, active workloads and failure paths.
+
+Simulated workers passed profile ambiguity, capacity, exclusion, reboot with
+an existing reservation, disk-helper ownership and withdrawal tests. Live
+reboot, GPU handoff and encrypted guest recovery remain unqualified.
