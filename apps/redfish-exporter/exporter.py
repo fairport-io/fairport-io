@@ -9,6 +9,7 @@ import re
 import ssl
 import threading
 import time
+from concurrent.futures import Future, wait
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -354,27 +355,48 @@ def collect(config, server, get):
         yield f"redfish_{metric}{{{tags}}} {value}\n"
 
 
+in_progress = {}
+scrape_lock = threading.Lock()
+
+
 def scrape(config, query, credentials):
     args = parse_qs(query)
     server = args.get("module", [""])[0]
     target = config["targets"].get(server)
     if not target or args.get("target") != [target["address"]]:
         return 400, b"Unknown module or target\n"
-    if not locks[server].acquire(blocking=False):
-        return 503, b"Scrape in progress\n"
+    with scrape_lock:
+        pending = in_progress.get(server)
+        if pending is None:
+            in_progress[server] = Future()
+    if pending is not None:
+        done, _ = wait([pending], timeout=config["timeoutSeconds"])
+        if not done:
+            return 503, b"Scrape timed out\n"
+        return pending.result()
+
     try:
-        try:
-            module = yaml.safe_load(credentials.read_text())["modules"][target.get("module", server)]
-            bmc = BMC(target, module, config["timeoutSeconds"],
-                      insecure=config.get("tls", {}).get("insecureSkipVerify", False))
-        except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
-            return 503, b"Module unavailable\n"
-        try:
-            return 200, "".join(collect(config, server, bmc.get)).encode()
-        finally:
-            bmc.conn.close()
+        response = scrape_target(config, server, target, credentials)
+    except BaseException as error:
+        with scrape_lock:
+            in_progress.pop(server).set_exception(error)
+        raise
+    with scrape_lock:
+        in_progress.pop(server).set_result(response)
+    return response
+
+
+def scrape_target(config, server, target, credentials):
+    try:
+        module = yaml.safe_load(credentials.read_text())["modules"][target.get("module", server)]
+        bmc = BMC(target, module, config["timeoutSeconds"],
+                  insecure=config.get("tls", {}).get("insecureSkipVerify", False))
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
+        return 503, b"Module unavailable\n"
+    try:
+        return 200, "".join(collect(config, server, bmc.get)).encode()
     finally:
-        locks[server].release()
+        bmc.conn.close()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -396,5 +418,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     config = json.loads(Path("/config/exporter.json").read_text())
-    locks = {name: threading.Lock() for name in config["targets"]}
     ThreadingHTTPServer(("", 9610), Handler).serve_forever()

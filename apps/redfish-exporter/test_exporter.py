@@ -2,6 +2,7 @@ import secrets
 import ssl
 import threading
 import unittest
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from unittest.mock import Mock, patch
 
 import yaml
@@ -19,7 +20,6 @@ class ExporterTest(unittest.TestCase):
                                                   "labels": {"slot": "Oem.Public.Location"},
                                                   "properties": ["Oem.Public.LinkWidth", "Status.Health"]}})
         self.query = "module=node1&target=192.0.2.10"
-        exporter.locks = {"node1": threading.Lock()}
 
     def collect(self, get):
         return "".join(exporter.collect(self.config, "node1", get))
@@ -233,6 +233,66 @@ class ExporterTest(unittest.TestCase):
                 self.assertEqual(code, 200)
                 bmc.assert_called_with(self.target, module, 5, insecure=False)
                 self.assertNotIn(module["pass"].encode(), data)
+
+    def test_overlapping_scrapes_share_result(self):
+        self.check_overlapping_scrapes()
+
+    def test_overlapping_scrapes_propagate_leader_timeout_and_retry(self):
+        self.check_overlapping_scrapes(TimeoutError("collection timed out"))
+
+    def check_overlapping_scrapes(self, error=None):
+        started = threading.Event()
+        joined = threading.Event()
+        credentials = Mock()
+        credentials.read_text.return_value = "modules: {node1: {}}"
+
+        def collect(*args):
+            if not started.is_set():
+                started.set()
+                self.assertTrue(joined.wait(2))
+                if error is not None:
+                    raise error
+            return ["redfish_up 1\n"]
+
+        def scrape():
+            return exporter.scrape(self.config, self.query, credentials)
+
+        with patch("exporter.BMC") as bmc, patch("exporter.collect", collect), ThreadPoolExecutor(1) as pool:
+            first = pool.submit(scrape)
+            self.assertTrue(started.wait(2))
+
+            def follower_wait(futures, timeout=None):
+                joined.set()
+                return wait(futures, timeout=timeout)
+
+            with patch("exporter.wait", follower_wait):
+                for request in (scrape, first.result):
+                    if error is None:
+                        self.assertEqual(request(), (200, b"redfish_up 1\n"))
+                    else:
+                        with self.assertRaises(TimeoutError) as raised:
+                            request()
+                        self.assertIs(raised.exception, error)
+            self.assertNotIn("node1", exporter.in_progress)
+            bmc.assert_called_once()
+            bmc.return_value.conn.close.assert_called_once()
+            self.assertEqual(scrape()[0], 200)
+            self.assertEqual(bmc.call_count, 2)
+
+    def test_wait_timeout_and_other_targets_do_not_cancel_scrape(self):
+        config = dict(targets={"node1": self.target, "node2": {"address": "192.0.2.11"}}, timeoutSeconds=0)
+        pending = Future()
+        with patch.dict(exporter.in_progress, node1=pending):
+            credentials = Mock()
+            credentials.read_text.return_value = "modules: {}"
+            self.assertEqual(exporter.scrape(config, self.query, credentials),
+                             (503, b"Scrape timed out\n"))
+            self.assertFalse(pending.done())
+            self.assertEqual(exporter.scrape(config, "module=node2&target=192.0.2.11", credentials),
+                             (503, b"Module unavailable\n"))
+            credentials.read_text.assert_called_once()
+            pending.set_result((503, b"Module unavailable\n"))
+            self.assertEqual(exporter.scrape(config, self.query, credentials), pending.result())
 
     def test_tls_verification_requires_explicit_opt_out(self):
         module = {"user": "fpreadonly", "pass": secrets.token_hex(8)}
