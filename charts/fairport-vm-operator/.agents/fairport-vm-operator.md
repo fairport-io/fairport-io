@@ -18,3 +18,11 @@ networking and GPU passthrough still require a dedicated pilot worker.
 Generate updated schemas and limit Service permissions to enrolled namespaces.
 
 The tenant-scoped binding provisioned the private Service on the pilot.
+
+## Agent Plan for controller scheduling
+
+Prefer control-plane nodes for the manager. Verify worker fallback, overrides
+and unchanged discovery placement in the packaged chart.
+
+Packaged chart tests passed. An upgrade render changed only the controller
+affinity and tolerations. Explicit empty lists cleared both defaults.
