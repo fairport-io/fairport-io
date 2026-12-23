@@ -610,7 +610,7 @@ redfish-exporter:
   enabled: false
   image:
     repository: ghcr.io/fairport-io/apps/redfish-exporter
-    tag: "0.1.2"
+    tag: "0.2.0"
     pullPolicy: IfNotPresent
   replicaCount: 1
   resources: {}
