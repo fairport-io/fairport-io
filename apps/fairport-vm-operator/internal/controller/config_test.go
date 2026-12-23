@@ -177,3 +177,60 @@ func TestWholeNode(t *testing.T) {
 		t.Fatal("no site exclusions")
 	}
 }
+
+func TestConfidentialLaunch(t *testing.T) {
+	v := &api.FairportVM{}
+	v.Name, v.Namespace, v.UID = "guest", "test", "id"
+	n := &core.Node{}
+	n.Name = "worker"
+	n.Labels = map[string]string{hostLabel: n.Name}
+	n.Status.Conditions = []core.NodeCondition{{Type: core.NodeReady, Status: core.ConditionTrue}}
+	a := run{v: v, s: &v.Status, Reconciler: &Reconciler{}, p: plan{TemplateSpec: api.TemplateSpec{NodeSelector: map[string]string{}}}}
+	a.s.NodeName = n.Name
+	if a.render(true).Spec.Template.Spec.Domain.LaunchSecurity != nil {
+		t.Fatal("default changed")
+	}
+	plain := a.p.hash("test")
+	a.p.LaunchProvider = "Auto"
+	if ok, _ := a.eligible(n); ok {
+		t.Fatal("missing hardware")
+	}
+	for label, provider := range map[string]string{kv.TDXLabel: "TDX", kv.SEVSNPLabel: "SEV-SNP"} {
+		n.Labels[label] = "true"
+		a.p.LaunchProvider = "Auto"
+		if ok, err := a.eligible(n); !ok || err != nil {
+			t.Fatal(provider, err)
+		}
+		a.p.LaunchProvider = launchProvider(n)
+		if a.p.LaunchProvider != provider || a.p.hash("test") == plain {
+			t.Fatal("provider not pinned")
+		}
+		vm := a.render(true)
+		d := vm.Spec.Template.Spec.Domain
+		if d.Firmware.Bootloader.EFI == nil || (d.LaunchSecurity.TDX != nil) != (provider == "TDX") || (d.LaunchSecurity.SNP != nil) != (provider == "SEV-SNP") {
+			t.Fatal(d.LaunchSecurity)
+		}
+		vm.Spec.Template.Spec.Domain.LaunchSecurity = nil
+		vm.Status.Ready = true
+		scheme := runtime.NewScheme()
+		if err := kv.AddToScheme(scheme); err != nil {
+			t.Fatal(err)
+		}
+		a.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(vm).Build()
+		a.ctx = context.Background()
+		if err := a.machine(true); err == nil || !strings.Contains(err.Error(), "launch security") {
+			t.Fatal(err)
+		}
+		delete(n.Labels, label)
+	}
+	n.Labels[kv.TDXLabel] = "true"
+	a.p.LaunchProvider = "SEV-SNP"
+	if ok, _ := a.eligible(n); ok {
+		t.Fatal("wrong hardware")
+	}
+	n.Labels[kv.SEVSNPLabel] = "true"
+	a.p.LaunchProvider = "Auto"
+	if ok, _ := a.eligible(n); ok {
+		t.Fatal("ambiguous hardware")
+	}
+}

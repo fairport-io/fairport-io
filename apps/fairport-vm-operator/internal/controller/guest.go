@@ -140,6 +140,14 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 		for i := int32(0); i < hw.FabricCount; i++ {
 			devices.HostDevices = append(devices.HostDevices, kv.HostDevice{Name: fmt.Sprintf("fabric%d", i), DeviceName: string(hw.FabricResource)})
 		}
+	}
+	switch a.p.LaunchProvider {
+	case "TDX":
+		spec.Domain.LaunchSecurity = &kv.LaunchSecurity{TDX: &kv.TDX{}}
+	case "SEV-SNP":
+		spec.Domain.LaunchSecurity = &kv.LaunchSecurity{SNP: &kv.SEVSNP{}}
+	}
+	if a.p.Accelerators != nil || spec.Domain.LaunchSecurity != nil {
 		spec.Domain.Firmware = &kv.Firmware{Bootloader: &kv.Bootloader{EFI: &kv.EFI{SecureBoot: ptr.To(false)}}}
 	}
 	return vm
@@ -157,6 +165,7 @@ func (a *run) hook() *core.ConfigMap {
 }
 func (a *run) machine(on bool) error {
 	vm := a.render(on)
+	expected := vm.Spec.Template.Spec.Domain.LaunchSecurity
 	target := *vm.Spec.RunStrategy
 	features := vm.Spec.Template.Spec.Domain.CPU.Features
 	// Start only after the immutable domain hook is bound to this VM's UID.
@@ -169,6 +178,9 @@ func (a *run) machine(on bool) error {
 	t := vm.Spec.Template
 	if t == nil || len(t.Spec.Volumes) != 2 || t.Spec.Volumes[0].PersistentVolumeClaim == nil || t.Spec.Volumes[0].PersistentVolumeClaim.ClaimName != a.id() || t.Spec.NodeSelector[hostLabel] != a.s.NodeName {
 		return fmt.Errorf("unexpected guest disk or placement")
+	}
+	if on && !reflect.DeepEqual(t.Spec.Domain.LaunchSecurity, expected) {
+		return fmt.Errorf("unexpected guest launch security")
 	}
 	if on && a.needsHook() {
 		hw := a.p.Accelerators
@@ -199,6 +211,15 @@ func (a *run) machine(on bool) error {
 	}
 	if !vm.Status.Ready {
 		return pending
+	}
+	if expected != nil {
+		instance := &kv.VirtualMachineInstance{}
+		if err := a.Get(a.ctx, client.ObjectKeyFromObject(vm), instance); err != nil {
+			return err
+		}
+		if !m.IsControlledBy(instance, vm) || instance.Status.NodeName != a.s.NodeName || !reflect.DeepEqual(instance.Spec.Domain.LaunchSecurity, expected) {
+			return fmt.Errorf("unexpected instance launch security or placement")
+		}
 	}
 	return nil
 }

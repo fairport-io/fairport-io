@@ -51,7 +51,26 @@ and a Python-capable sidecar shim. The operator creates an immutable, VM-owned
 ConfigMap from a fixed script. Keep write access to these ConfigMaps and direct
 KubeVirt VM creation restricted to administrators. The tenant API accepts no
 hook code. Qualify NUMA, firmware, GPU drivers and performance on each host
-type. RDMA, confidential mode and hardware attestation remain unsupported.
+type. RDMA and hardware attestation remain unsupported.
+
+## Confidential CPU launch
+
+On a new VM set `spec.confidentialComputing: {enabled: true, provider: Auto}`.
+Auto requires exactly one KubeVirt capability label, `kubevirt.io/tdx=true`
+or `kubevirt.io/sev-snp=true`. Pin `TDX` or `SEV-SNP` to require one
+technology. Use compatible host firmware, KVM, guest EFI and KubeVirt
+feature gates. Never set capability labels by hand.
+
+Upgrade the controller and CRD before submitting requests. Use strict field
+validation and confirm the stored request. An old CRD can prune unknown fields.
+Omitting the block keeps ordinary guests unchanged. Changing an existing
+disk's launch provider requires a stopped, destructive reimage. Check the
+resolved mode with `kubectl get vmi NAME -o jsonpath='{.spec.domain.launchSecurity}'`.
+
+The controller checks the KubeVirt launch request and instance placement.
+This does not attest the guest, protect host-managed disk keys from host
+administrators, or enable GPU confidential mode. Keep secrets out of bootstrap
+data and qualify device passthrough separately.
 
 ## Host discovery
 

@@ -22,7 +22,8 @@ const finalizer = "compute.fp.ai/storage"
 const pool = "fp-vm-lvm"
 
 type plan struct {
-	Dedicated bool
+	LaunchProvider string `json:",omitempty"`
+	Dedicated      bool
 	api.TemplateSpec
 	Image, Checksum, Secret string
 	Accelerators            *api.Accelerators
@@ -52,6 +53,16 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 	s := v.Spec
 	b := p.Spec.Template.Spec
 	x := plan{Dedicated: p.Spec.DedicatedCPUPlacement == nil || *p.Spec.DedicatedCPUPlacement, TemplateSpec: *b.DeepCopy(), Image: p.Spec.ImageURL, Checksum: p.Spec.SHA256, Secret: s.CloudInit.UserDataSecretRef.Name}
+	if cc := s.ConfidentialComputing; cc != nil && cc.Enabled {
+		switch cc.Provider {
+		case "", "Auto":
+			x.LaunchProvider = "Auto"
+		case "SEV-SNP", "TDX":
+			x.LaunchProvider = cc.Provider
+		default:
+			return x, 0, fmt.Errorf("unknown confidential computing provider")
+		}
+	}
 	if t.Name != v.Namespace || !slices.Contains(t.Spec.AllowedProfiles, s.Profile) || p.Name != s.Profile {
 		return x, 0, fmt.Errorf("tenant does not allow profile")
 	}

@@ -45,9 +45,16 @@ type SSHAccess struct {
 type Access struct {
 	SSH SSHAccess `json:"ssh,omitempty"`
 }
+type ConfidentialComputing struct {
+	Enabled bool `json:"enabled"`
+	// +kubebuilder:default=Auto
+	// +kubebuilder:validation:Enum=Auto;TDX;SEV-SNP
+	Provider string `json:"provider,omitempty"`
+}
 type FairportVMSpec struct {
-	Access       Access `json:"access,omitempty"`
-	TemplateSpec `json:",inline"`
+	ConfidentialComputing *ConfidentialComputing `json:"confidentialComputing,omitempty"`
+	Access                Access                 `json:"access,omitempty"`
+	TemplateSpec          `json:",inline"`
 	// +kubebuilder:validation:MinLength=1
 	Profile   string    `json:"profile"`
 	CloudInit CloudInit `json:"cloudInit"`

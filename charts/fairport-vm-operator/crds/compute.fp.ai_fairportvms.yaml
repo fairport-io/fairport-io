@@ -500,6 +500,20 @@ spec:
                 required:
                 - userDataSecretRef
                 type: object
+              confidentialComputing:
+                properties:
+                  enabled:
+                    type: boolean
+                  provider:
+                    default: Auto
+                    enum:
+                    - Auto
+                    - TDX
+                    - SEV-SNP
+                    type: string
+                required:
+                - enabled
+                type: object
               domain:
                 properties:
                   resources:

@@ -90,3 +90,12 @@ fresh worker still need hardware qualification.
 Simulated workers passed profile ambiguity, capacity, exclusion, reboot with
 an existing reservation, disk-helper ownership and withdrawal tests. Live
 reboot, GPU handoff and encrypted guest recovery remain unqualified.
+
+## Agent Plan for confidential CPU launches
+
+Add opt-in Auto, TDX and SEV-SNP to the guest API and generated CRD.
+Require a matching KubeVirt capability and launch configuration. Test
+selection, drift and unchanged default guests. Attestation is separate.
+
+Go unit tests, vet, envtest, app and chart builds and tests passed.
+Guest attestation and confidential accelerator operation remain unverified.

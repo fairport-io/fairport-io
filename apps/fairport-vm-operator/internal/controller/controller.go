@@ -258,6 +258,9 @@ func (a *run) step() error {
 	} else if err = a.read(lock); err != nil {
 		return err
 	}
+	if a.p.LaunchProvider == "Auto" {
+		a.p.LaunchProvider = launchProvider(node)
+	}
 	a.internet = t.Spec.InternetAccess
 	a.amd = node.Labels["cpu-vendor.node.kubevirt.io/AMD"] == "true"
 	if err = a.policy(t.Spec); err != nil {

@@ -193,7 +193,25 @@ func fresh(s api.HostStatus, now time.Time) bool {
 	return age >= -5*time.Second && age < expiry
 }
 
+func launchProvider(n *core.Node) string {
+	tdx := n.Labels[kv.TDXLabel] == "true"
+	snp := n.Labels[kv.SEVSNPLabel] == "true"
+	if tdx == snp {
+		return ""
+	}
+	if tdx {
+		return "TDX"
+	}
+	return "SEV-SNP"
+}
+
 func (a *run) eligible(n *core.Node) (bool, error) {
+	if want := a.p.LaunchProvider; want != "" {
+		got := launchProvider(n)
+		if got == "" || (want != "Auto" && got != want) {
+			return false, nil
+		}
+	}
 	if !matches(n, a.p) {
 		return false, nil
 	}
