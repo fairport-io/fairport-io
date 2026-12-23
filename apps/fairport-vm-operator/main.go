@@ -1,0 +1,40 @@
+package main
+
+import (
+	api "github.com/fairport-io/fairport-io/apps/fairport-vm-operator/api/v1alpha1"
+	"github.com/fairport-io/fairport-io/apps/fairport-vm-operator/internal/controller"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgo "k8s.io/client-go/kubernetes/scheme"
+	kv "kubevirt.io/api/core/v1"
+	"os"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+)
+
+func main() {
+	ctrl.SetLogger(zap.New())
+	s := runtime.NewScheme()
+	api.AddToScheme(s)
+	must(clientgo.AddToScheme(s))
+	must(kv.AddToScheme(s))
+	ns, image := os.Getenv("POD_NAMESPACE"), os.Getenv("HELPER_IMAGE")
+	if ns == "" || image == "" || os.Getenv("SECRET_ENCRYPTION_VERIFIED") != "true" {
+		panic("require POD_NAMESPACE, HELPER_IMAGE and verified Secret encryption")
+	}
+	cfg := ctrl.GetConfigOrDie()
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: s, Metrics: metrics.Options{BindAddress: "0"}, LeaderElection: true, LeaderElectionID: "fairport-vm-operator.compute.fp.ai", LeaderElectionNamespace: ns})
+	must(err)
+	// Direct reads avoid caching Secrets and observing stale deletion or volume state.
+	c, err := client.New(cfg, client.Options{Scheme: s})
+	must(err)
+	r := &controller.Reconciler{Client: c, Namespace: ns, Image: image}
+	must(ctrl.NewControllerManagedBy(mgr).For(&api.FairportVM{}).Complete(r))
+	must(mgr.Start(ctrl.SetupSignalHandler()))
+}
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}

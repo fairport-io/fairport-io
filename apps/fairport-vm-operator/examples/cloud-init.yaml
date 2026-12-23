@@ -1,0 +1,10 @@
+#cloud-config
+ssh_pwauth: false
+users:
+  - name: guest
+    groups: [sudo]
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - REPLACE_WITH_PUBLIC_KEY

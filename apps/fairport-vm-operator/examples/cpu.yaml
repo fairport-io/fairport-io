@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: example-tenant
+---
+apiVersion: compute.fp.ai/v1alpha1
+kind: VMTenant
+metadata:
+  name: example-tenant
+spec:
+  allowedProfiles: [cpu-small]
+---
+apiVersion: compute.fp.ai/v1alpha1
+kind: VMProfile
+metadata:
+  name: cpu-small
+spec:
+  imageURL: https://cloud-images.ubuntu.com/noble/20261215/noble-server-cloudimg-amd64.img
+  sha256: "8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757"
+  template:
+    spec:
+      nodeSelector:
+        fp.ai/vm-qualified: cpu-small
+        kubevirt.io/cpumanager: "true"
+      domain:
+        resources:
+          requests:
+            cpu: "4"
+            memory: 8Gi
+            gpu: 0
+      storage:
+        rootDisk:
+          size: 16Gi

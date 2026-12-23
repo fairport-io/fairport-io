@@ -50,9 +50,11 @@ cat > "$test_dir/templates/check.yaml" <<'EOF'
 
 {{- $_ = set .Values "runtimeValues" (dict "kube-vip" (dict "enabled" true "kube-vip" (dict "enabled" false))) -}}
 {{- if not (deepEqual (tpl $runtime . | fromYaml) $baseline) -}}{{ fail "enabled: true did not restore release" }}{{- end -}}
-{{- $_ = set .Values "runtimeValues" (dict "containerssh" (dict "enabled" true)) -}}
+{{- if ne (index $byName "fairport-vm-operator").installed false -}}{{ fail "VM operator must remain opt-in" }}{{- end -}}
+{{- $_ = set .Values "runtimeValues" (dict "containerssh" (dict "enabled" true) "fairport-vm-operator" (dict "enabled" true)) -}}
 {{- $onByName := dict -}}
 {{- range (tpl $runtime . | fromYaml).releases -}}{{- $_ := set $onByName .name . -}}{{- end -}}
+{{- if ne (index $onByName "fairport-vm-operator").installed true -}}{{ fail "VM operator was not enabled" }}{{- end -}}
 {{- if ne (index $onByName "containerssh").installed true -}}{{ fail "enabled: true did not install installed: false containerssh" }}{{- end -}}
 {{- $_ = set .Values "runtimeValues" (dict "kueue" (dict "enabled" false) "slurm-operator" (dict "enabled" false)) -}}
 {{- $chainByName := dict -}}

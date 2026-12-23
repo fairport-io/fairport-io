@@ -1,0 +1,6 @@
+apiVersion: v2
+name: fairport-vm-operator
+version: "0"
+description: Encrypted KubeVirt guest lifecycle for qualified workers
+annotations:
+  publish-repository: oci://ghcr.io/fairport-io
