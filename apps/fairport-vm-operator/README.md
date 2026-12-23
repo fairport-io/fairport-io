@@ -73,7 +73,10 @@ by discovery. RDMA partitioning and GPUDirect require separate qualification.
 GPU placement checks the Node UID, report age (under 90 seconds), isolation and
 whole-host GPU and fabric counts against the approved profile. Stale inventory
 blocks further GPU reconciliation without evicting a guest or bypassing deletion
-and disk cleanup. CPU-only profiles do not depend on a scanner report.
+and disk cleanup. Manually qualified CPU-only workers do not need discovery.
+[Operator-prepared workers](../../charts/fairport-vm-operator/README.md#prepare-a-joined-worker)
+require a fresh report and matching boot identity for every profile. The
+privileged preparation Job is separate from the read-only scanner.
 
 ## Lifecycle
 

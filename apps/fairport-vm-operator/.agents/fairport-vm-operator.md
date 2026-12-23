@@ -68,3 +68,15 @@ test upgrade defaults and record remaining host and image dependencies.
 App and both chart builds and tests, go vet and envtest passed. The lifecycle
 suite also passed with rendered enrollment resources. Worker fixtures use
 mock host tools. Fresh physical provisioning and reboot remain untested.
+
+## Agent Plan for opt-in worker preparation
+
+- [x] Limit preparation to approved idle workers and preserve existing installs.
+- [x] Verify discovery, GPU exclusions, VFIO, PCI registration, AppArmor and non-root disk access without changing the runtime.
+- [x] Test release artifacts and document physical qualification gaps.
+
+Offline worker and lifecycle tests cover enrollment and device ownership.
+A disposable containerd CRI test with ownership overrides off verified UID
+107 read/write and QCOW2 conversion using the block device group. Physical
+GPU rebinding, host AppArmor loading and a complete encrypted guest on a
+fresh worker still need hardware qualification.

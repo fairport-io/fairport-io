@@ -23,8 +23,8 @@ import (
 
 type Reconciler struct {
 	client.Client
-	Namespace, Image string
-	Discovery        bool
+	Namespace, Image       string
+	Discovery, Preparation bool
 }
 type run struct {
 	*Reconciler
@@ -32,6 +32,7 @@ type run struct {
 	v        *api.FairportVM
 	s        *api.FairportVMStatus
 	p        plan
+	diskGID  *int64
 	internet bool
 	amd      bool
 }

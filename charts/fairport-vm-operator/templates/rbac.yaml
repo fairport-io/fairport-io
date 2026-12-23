@@ -1,4 +1,5 @@
 {{- $op := index .Values "fairport-vm-operator" -}}
+{{- $prepare := dig "workerPreparation" "enabled" false $op -}}
 {{- if $op.enabled }}
 {{- if eq .Release.Namespace "kubevirt" }}{{ fail "Use a separate operator namespace" }}{{ end }}
 {{- $name := printf "%s-%s" .Release.Namespace .Release.Name }}
@@ -34,6 +35,14 @@ rules:
   - apiGroups: ["compute.fp.ai"]
     resources: [fairportvmhosts/status]
     verbs: [update]
+{{- end }}
+{{- if $prepare }}
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
 {{- end }}
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses]
@@ -97,7 +106,7 @@ rules:
 {{- if $op.discovery.enabled }}
   - apiGroups: [kubevirt.io]
     resources: [kubevirts]
-    verbs: [list]
+    verbs: [list{{ if $prepare }}, patch{{ end }}]
 {{- end }}
   - apiGroups: [""]
     resources: [configmaps]

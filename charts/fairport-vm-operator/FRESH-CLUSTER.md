@@ -6,6 +6,12 @@ of that disk. A clean install still needs the steps below.
 
 ## Worker provisioning
 
+For joined workers follow [operator preparation](README.md#prepare-a-joined-worker).
+It requires a drained, cordoned worker and an administrator-approved VMProfile.
+Do not combine it with the pre-join script or the NVIDIA binder.
+
+### Legacy pre-join configuration
+
 Run the packaged `worker/prepare.sh` from trusted PXE or first-boot automation
 as root on an approved, idle Ubuntu worker with AppArmor ABI 4, before RKE2
 creates its data directories. Use the files from the same reviewed chart
@@ -57,7 +63,7 @@ Keep the operator disabled globally unless deploying it.
 | --- | --- |
 | Firmware, isolation and CPU policy | Qualify BIOS, IOMMU groups, host resource margin and full PCI enumeration after cold boot. Select static CPU Manager only for dedicated placement. Verify any confidential mode separately. |
 | Physical storage | Provision an exclusive thick VG on approved physical disks with the image pipeline. Check capacity for guest size plus 1 GiB. Never select a disk by guessing. The pilot's loop file and boot service are excluded. |
-| GPU and fabric | Inspect `fpvmhost`, node allocatable counts and driver ownership after reboot. Match approved resource names and counts in `spec.accelerators`. If using native KubeVirt PCI resources, configure the full allowlist in [KubeVirt values](../kubevirt/values.yaml). Review shared IDs with NICs. Never grant a NIC by model ID alone. Verify the binder supports the specific switch hardware. |
+| GPU and fabric | Inspect `fpvmhost`, node allocatable counts and driver ownership after reboot. Match approved resource names and counts in `spec.accelerators`. For manually prepared workers using native KubeVirt PCI resources, configure the full allowlist in [KubeVirt values](../kubevirt/values.yaml). Review shared IDs with NICs. Never grant a NIC by model ID alone. Verify the binder supports the specific switch hardware. |
 | Domain hooks | Enable HostDevices and, for aperture or interleave, Sidecar in the KubeVirt release. Restrict native VM, pod and ConfigMap writes to trusted admins. No manual CPU affinity adjustments. |
 | Controller and credentials | Publish the release image and charts. Confirm a fresh pull without local image imports, deployment patches or extra Roles. Check etcd Secret encryption and backup access. Replace test SSH keys and use an immutable per-guest bootstrap Secret. |
 | Guest image | Pin a tested QCOW2 URL and SHA-256. Bake matching GPU driver, configuration library, Fabric Manager and benchmark tools into the GPU image. The CPU example has no GPU stack. Verify all GPU links, services and NCCL after restart. |
@@ -85,7 +91,8 @@ Keep the operator disabled globally unless deploying it.
 Reimage a disposable worker, install from published artifacts and provision a
 fresh guest using only the approved values, bootstrap Secret and FairportVM.
 Verify SSH, GPU topology and disk identity, stop to verify the mapping closes,
-then start and verify data and key identity. Reboot the worker and retest.
+then start and verify data and key identity. Test reboot recovery separately
+on an idle worker after releasing reservations.
 Destroy the disposable VM and verify wipe completion and release of the key,
 claims and reservation. Any host SSH fix, live patch or local image import
 means the unattended test failed.

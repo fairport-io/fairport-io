@@ -1,5 +1,8 @@
 {{- $op := index .Values "fairport-vm-operator" -}}
+{{- $prepare := dig "workerPreparation" "enabled" false $op -}}
 {{- if $op.enabled }}
+{{- if not (kindIs "bool" $prepare) }}{{ fail "workerPreparation.enabled must be boolean" }}{{ end }}
+{{- if and $prepare (not $op.discovery.enabled) }}{{ fail "Worker preparation requires discovery" }}{{ end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,6 +38,11 @@ spec:
 {{- if $op.discovery.enabled }}
             - name: DISCOVERY_DAEMONSET
               value: {{ .Release.Name }}-discovery
+{{- end }}
+{{- if $prepare }}
+            - name: WORKER_APPARMOR
+              value: |
+{{ .Files.Get "worker/fp-virt" | indent 16 }}
 {{- end }}
             - name: POD_NAMESPACE
               valueFrom:

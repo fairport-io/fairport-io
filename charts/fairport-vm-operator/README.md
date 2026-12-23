@@ -28,10 +28,10 @@ A successful pilot restart does not establish clean-install readiness.
   dm-crypt and cryptsetup, no swap, the approved `fp-virt` AppArmor profile
   and non-root block device access. Reserve the worker for this pilot.
   Dedicated placement requires static CPU Manager and
-  `kubevirt.io/cpumanager=true`. On RKE2 set `nonroot-devices: true` on VM
+  `kubevirt.io/cpumanager=true`. For the legacy pre-join path set `nonroot-devices: true` on RKE2
   workers before starting the agent. Verify the generated containerd config
   has `device_ownership_from_security_context = true`.
-  Helm never formats disks or labels nodes. The optional worker installer sets registration labels before first join.
+  The [opt-in worker Job](#prepare-a-joined-worker) leaves RKE2 unchanged. Both paths require a pre-existing volume group.
 - Verify the approved HTTPS image URL and SHA-256. Allow the importer to fetch
   the image. Use a trusted image reference available in the operator and tenant
   namespaces. The release image must exist before enabling this chart.
@@ -40,6 +40,63 @@ Before enabling GPU topology or domain hooks on an upgrade to 0.3, update
 the VMProfile CRD from `crds/compute.fp.ai_vmprofiles.yaml` and upgrade the
 operator chart. Check for the new fields with `kubectl explain vmprofile.spec.accelerators`.
 Only grant the operator access to trusted tenant namespaces.
+
+## Prepare a joined worker
+
+Use this on a dedicated, drained Ubuntu worker with AppArmor ABI 4, KVM,
+swap disabled, a dedicated thick `fp_vm` VG, LVM2, kmod, procps, psmisc
+and a working IOMMU. Require NodeRestriction admission and restrict node
+edits and VMProfiles to administrators. Pick a reviewed profile with
+`fp.ai/vm-qualified` set to the target pool. The profile supplies the resource
+names and whole-device counts. The worker supplies the PCI IDs.
+
+```yaml
+fairport-vm-operator:
+  enabled: true
+  workerPreparation:
+    enabled: true
+```
+
+This grants the manager cluster-wide pod listing and node patch access,
+plus permission to patch KubeVirt in its namespace. Review the cluster-wide
+PCI allowlist impact first. Do not run another binder or a GitOps writer
+that resets the same array. Keep the node cordoned throughout preparation.
+
+```sh
+kubectl cordon "$WORKER"
+# Drain workloads and stop any host GPU consumers before enrollment.
+kubectl label node "$WORKER" "fp.ai.node-restriction.kubernetes.io/vm-host=$PROFILE"
+kubectl get fpvmhost "$WORKER" -w
+# Only after the reason is Prepared, review the devices and uncordon.
+kubectl uncordon "$WORKER"
+kubectl wait --for=jsonpath='{.status.ready}'=true "fpvmhost/$WORKER" --timeout=3m
+```
+
+The scanner remains read-only. The manager checks reservations and pods,
+applies GPU Operator and DRA exclusions on accelerator workers, then starts
+one privileged Job with host root mounted and no service account token.
+It checks the boot ID, installs the packaged AppArmor profile, refuses
+conflicting files, checks for busy devices and rechecks PCI topology before
+binding by address. Only unbound devices, existing VFIO, NVIDIA GPUs and
+VPD-identified management bridges on mlx5_core without a netdev qualify.
+Shared IOMMU groups, unknown VFIO functions and unsupported drivers block
+preparation. Never share a PCI selector with unrelated VFIO devices in
+the cluster. KubeVirt permissions are cluster-wide even though VFIO binding
+is local. The manager appends missing mappings, rejects conflicts and waits
+for exact allocatable counts before setting the pool label.
+
+Import and resize run as UID 107 with the worker's disk group, no capabilities
+and just the assigned block device. This requires group read/write access
+on both LV and decrypted device and a runtime that preserves it. Verify a
+disposable guest before admitting customers. No runtime files are modified.
+
+A failed Job can leave partial host changes. Keep the worker cordoned,
+inspect the Job and host, then delete the failed Job to retry. Removing a
+label does not reverse bindings, profile installation, exclusions or shared
+PCI mappings. Retire guests and reservations before changing enrollment,
+rebooting or disabling this feature. Preparation is boot-specific. After a
+reboot keep the worker cordoned for requalification. The operator never
+drains, uncordons or reboots a node.
 
 ## Inspect a worker
 

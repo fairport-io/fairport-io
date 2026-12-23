@@ -17,6 +17,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "prepare" {
+		must(discovery.Prepare())
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "discover" {
 		must(discovery.Run())
 		return
@@ -36,12 +40,13 @@ func main() {
 	// Direct reads avoid caching Secrets and observing stale deletion or volume state.
 	c, err := client.New(cfg, client.Options{Scheme: s})
 	must(err)
-	r := &controller.Reconciler{Client: c, Namespace: ns, Image: image}
+	profile := os.Getenv("WORKER_APPARMOR")
+	r := &controller.Reconciler{Client: c, Namespace: ns, Image: image, Preparation: profile != ""}
 	if ds := os.Getenv("DISCOVERY_DAEMONSET"); ds != "" {
 		r.Discovery = true
 		k, err := coreclient.NewForConfig(cfg)
 		must(err)
-		must(ctrl.NewControllerManagedBy(mgr).For(&core.Node{}).Complete(&controller.HostReconciler{Client: c, Namespace: ns, DaemonSet: ds, Pods: k.Pods(ns)}))
+		must(ctrl.NewControllerManagedBy(mgr).For(&core.Node{}).Complete(&controller.HostReconciler{Client: c, Namespace: ns, DaemonSet: ds, Image: image, AppArmor: profile, Pods: k.Pods(ns)}))
 	}
 	must(ctrl.NewControllerManagedBy(mgr).For(&api.FairportVM{}).Complete(r))
 	must(mgr.Start(ctrl.SetupSignalHandler()))

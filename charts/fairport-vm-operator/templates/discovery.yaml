@@ -1,4 +1,5 @@
 {{- $op := index .Values "fairport-vm-operator" -}}
+{{- $prepare := dig "workerPreparation" "enabled" false $op -}}
 {{- if and $op.enabled $op.discovery.enabled }}
 apiVersion: apps/v1
 kind: DaemonSet
@@ -27,6 +28,10 @@ spec:
                   - {key: fp.ai/vm-qualified, operator: Exists}
               - matchExpressions:
                   - {key: compute.fp.ai/discovery, operator: In, values: ["true"]}
+{{- if $prepare }}
+              - matchExpressions:
+                  - {key: fp.ai.node-restriction.kubernetes.io/vm-host, operator: Exists}
+{{- end }}
       tolerations:
         - operator: Exists
           effect: NoSchedule

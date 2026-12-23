@@ -31,7 +31,7 @@ func (a *run) pod(action string) core.PodTemplateSpec {
 		c.VolumeMounts = append(c.VolumeMounts, core.VolumeMount{Name: name, MountPath: path, ReadOnly: ro})
 	}
 	if action == "import" || action == "resize" {
-		c.SecurityContext = &core.SecurityContext{RunAsUser: ptr.To(int64(107)), RunAsNonRoot: ptr.To(true), AllowPrivilegeEscalation: ptr.To(false), Capabilities: &core.Capabilities{Drop: []core.Capability{"ALL"}}, SeccompProfile: &core.SeccompProfile{Type: core.SeccompProfileTypeRuntimeDefault}}
+		c.SecurityContext = &core.SecurityContext{RunAsUser: ptr.To(int64(107)), RunAsGroup: a.diskGID, RunAsNonRoot: ptr.To(true), AllowPrivilegeEscalation: ptr.To(false), Capabilities: &core.Capabilities{Drop: []core.Capability{"ALL"}}, SeccompProfile: &core.SeccompProfile{Type: core.SeccompProfileTypeRuntimeDefault}}
 		if action == "import" {
 			limits["memory"] = resource.MustParse("4Gi")
 			c.Command[2] = importScript

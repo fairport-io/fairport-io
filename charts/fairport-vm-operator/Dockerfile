@@ -36,3 +36,9 @@ RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
       if helm template check "$chart" -n ops --set fairport-vm-operator.enabled=true --set "fairport-vm-operator.tenants.$ns.allowedProfiles[0]=small" >/dev/null 2>&1; then exit 1; fi; \
     done
 RUN sh test-worker.sh
+RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
+    if grep -Eq 'WORKER_APPARMOR|node-restriction|verbs: \[patch\]|verbs: \[list, patch\]' /tmp/packaged; then exit 1; fi; \
+    helm template check "$chart" -n ops --set fairport-vm-operator.enabled=true,fairport-vm-operator.workerPreparation.enabled=true >/tmp/prep; \
+    grep -q 'WORKER_APPARMOR' /tmp/prep; grep -q 'profile fp-virt' /tmp/prep; \
+    grep -q 'node-restriction.kubernetes.io/vm-host' /tmp/prep; grep -Fq 'verbs: [list, patch]' /tmp/prep; \
+    if helm template check "$chart" --set fairport-vm-operator.enabled=true,fairport-vm-operator.workerPreparation.enabled=true,fairport-vm-operator.discovery.enabled=false >/dev/null 2>&1; then exit 1; fi
