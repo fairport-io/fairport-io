@@ -1,0 +1,109 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.19.0
+  name: fairportvmhosts.compute.fp.ai
+spec:
+  group: compute.fp.ai
+  names:
+    kind: FairportVMHost
+    listKind: FairportVMHostList
+    plural: fairportvmhosts
+    shortNames:
+    - fpvmhost
+    singular: fairportvmhost
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.ready
+      name: Ready
+      type: boolean
+    - jsonPath: .status.gpuCount
+      name: GPUs
+      type: integer
+    - jsonPath: .status.fabricCount
+      name: Fabric
+      type: integer
+    - jsonPath: .status.reason
+      name: Reason
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          status:
+            properties:
+              allocatable:
+                additionalProperties:
+                  anyOf:
+                  - type: integer
+                  - type: string
+                  pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                  x-kubernetes-int-or-string: true
+                type: object
+              devices:
+                items:
+                  properties:
+                    address:
+                      type: string
+                    driver:
+                      type: string
+                    iommuGroup:
+                      type: string
+                    isolated:
+                      type: boolean
+                    numa:
+                      type: integer
+                    resource:
+                      type: string
+                    role:
+                      type: string
+                    selector:
+                      type: string
+                  required:
+                  - address
+                  - isolated
+                  - numa
+                  - role
+                  - selector
+                  type: object
+                type: array
+              fabricCount:
+                format: int32
+                type: integer
+              gpuCount:
+                format: int32
+                type: integer
+              nodeUID:
+                type: string
+              observedAt:
+                format: date-time
+                type: string
+              rdma:
+                items:
+                  type: string
+                type: array
+              ready:
+                type: boolean
+              reason:
+                type: string
+            required:
+            - fabricCount
+            - gpuCount
+            - nodeUID
+            - ready
+            - reason
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

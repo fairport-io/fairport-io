@@ -102,6 +102,14 @@ func TestLifecycle(t *testing.T) {
 	n.Spec.Taints = nil
 	must(c.Update(ctx, n))
 
+	hosts := HostReconciler{Client: c, Namespace: "ops", DaemonSet: "scanner"}
+	_, err = hosts.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: n.Name}})
+	must(err)
+	host := &api.FairportVMHost{}
+	must(c.Get(ctx, client.ObjectKey{Name: n.Name}, host))
+	if host.Status.Ready || host.Status.Reason != "WaitingForReport" || !m.IsControlledBy(host, n) {
+		t.Fatal(host.Status)
+	}
 	v := &api.FairportVM{}
 	req := ctrl.Request{NamespacedName: client.ObjectKey{Namespace: ns, Name: "guest"}}
 	get := func(o client.Object) bool {
@@ -115,7 +123,7 @@ func TestLifecycle(t *testing.T) {
 	}
 	reconcile := func() bool {
 		// Restart between every step, with no retained controller memory.
-		r := Reconciler{Client: c, Namespace: "ops", Image: "test"}
+		r := Reconciler{Client: c, Namespace: "ops", Image: "test", Discovery: true}
 		_, err := r.Reconcile(ctx, req)
 		must(err)
 		v = &api.FairportVM{}

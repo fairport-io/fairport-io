@@ -22,6 +22,39 @@ assets. The tenant role includes access to Secrets in that namespace.
   the image. Use a trusted image reference available in the operator and tenant
   namespaces. The release image must exist before enabling this chart.
 
+## Inspect a worker
+
+Discovery is enabled with the operator. On an upgrade from 0.1, install the new
+inventory CRD first. Helm skips new files under `crds/` on upgrade.
+
+```sh
+kubectl apply --server-side -f charts/fairport-vm-operator/crds/compute.fp.ai_fairportvmhosts.yaml
+```
+
+Existing `fp.ai/vm-qualified` workers need no discovery label. To inspect
+another worker without reserving it or changing its drivers, run these commands
+after installing the chart.
+
+```sh
+kubectl label node "${WORKER:?set the Kubernetes node name}" compute.fp.ai/discovery=true
+kubectl get fpvmhost -w
+kubectl get fpvmhost "$WORKER" -o yaml
+```
+
+Compare the PCI inventory against the worker's allocatable resources. Approve
+only isolated devices through KubeVirt or a trusted device plugin. Match the
+profile's GPU and fabric resource names and counts to those advertised by the
+node. The scanner never binds a driver, edits KubeVirt or grants tenant access.
+The separate KubeVirt chart's `fairport.io/vm` label can bind devices, so
+do not use it for inspection.
+
+After validating the worker, set `fp.ai/vm-qualified` to the value selected
+by its approved VMProfile. This is the scheduling boundary for dedicated VMs.
+Remove the optional inspection label with `kubectl label node "$WORKER" compute.fp.ai/discovery-`.
+For CPU-only environments that disallow UID 0 containers, set
+`fairport-vm-operator.discovery.enabled=false`. This removes discovery and
+its additional GPU placement checks.
+
 ## Install a disposable CPU guest
 
 From the repository root, review the example files and select a qualified worker.

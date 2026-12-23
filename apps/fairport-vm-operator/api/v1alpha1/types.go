@@ -12,7 +12,7 @@ import (
 var GroupVersion = schema.GroupVersion{Group: "compute.fp.ai", Version: "v1alpha1"}
 
 func AddToScheme(s *runtime.Scheme) {
-	s.AddKnownTypes(GroupVersion, &FairportVM{}, &FairportVMList{}, &VMProfile{}, &VMProfileList{}, &VMTenant{}, &VMTenantList{})
+	s.AddKnownTypes(GroupVersion, &FairportVM{}, &FairportVMList{}, &VMProfile{}, &VMProfileList{}, &VMTenant{}, &VMTenantList{}, &FairportVMHost{}, &FairportVMHostList{})
 	meta.AddToGroupVersion(s, GroupVersion)
 }
 

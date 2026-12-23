@@ -3,8 +3,11 @@ package main
 import (
 	api "github.com/fairport-io/fairport-io/apps/fairport-vm-operator/api/v1alpha1"
 	"github.com/fairport-io/fairport-io/apps/fairport-vm-operator/internal/controller"
+	"github.com/fairport-io/fairport-io/apps/fairport-vm-operator/internal/discovery"
+	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgo "k8s.io/client-go/kubernetes/scheme"
+	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 	kv "kubevirt.io/api/core/v1"
 	"os"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -14,6 +17,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "discover" {
+		must(discovery.Run())
+		return
+	}
 	ctrl.SetLogger(zap.New())
 	s := runtime.NewScheme()
 	api.AddToScheme(s)
@@ -30,6 +37,12 @@ func main() {
 	c, err := client.New(cfg, client.Options{Scheme: s})
 	must(err)
 	r := &controller.Reconciler{Client: c, Namespace: ns, Image: image}
+	if ds := os.Getenv("DISCOVERY_DAEMONSET"); ds != "" {
+		r.Discovery = true
+		k, err := coreclient.NewForConfig(cfg)
+		must(err)
+		must(ctrl.NewControllerManagedBy(mgr).For(&core.Node{}).Complete(&controller.HostReconciler{Client: c, Namespace: ns, DaemonSet: ds, Pods: k.Pods(ns)}))
+	}
 	must(ctrl.NewControllerManagedBy(mgr).For(&api.FairportVM{}).Complete(r))
 	must(mgr.Start(ctrl.SetupSignalHandler()))
 }

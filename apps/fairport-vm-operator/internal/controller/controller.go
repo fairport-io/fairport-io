@@ -24,6 +24,7 @@ import (
 type Reconciler struct {
 	client.Client
 	Namespace, Image string
+	Discovery        bool
 }
 type run struct {
 	*Reconciler
@@ -131,7 +132,11 @@ func (a *run) reserve() error {
 	}
 	for i := range list.Items {
 		n := &list.Items[i]
-		if !matches(n, a.p) {
+		ok, err := a.eligible(n)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			continue
 		}
 		lock := a.reservation(n.Name)
@@ -214,7 +219,11 @@ func (a *run) step() error {
 	if err = a.Get(a.ctx, client.ObjectKey{Name: s.NodeName}, node); err != nil {
 		return err
 	}
-	if string(node.UID) != s.NodeUID || !matches(node, a.p) {
+	ok, err := a.eligible(node)
+	if err != nil {
+		return err
+	}
+	if string(node.UID) != s.NodeUID || !ok {
 		return fmt.Errorf("reserved node changed or unavailable")
 	}
 	lock := a.reservation(s.NodeName)
