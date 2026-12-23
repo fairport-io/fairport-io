@@ -13,3 +13,9 @@ Local controller-runtime envtest passed the encrypted lifecycle state transition
 with simulated workload controllers. All three component builds and tests passed.
 The CRDs and Deployment passed a Kubernetes server dry run. Physical storage,
 networking and GPU passthrough still require a dedicated pilot worker.
+
+## Agent Plan for controller scheduling
+
+Pin the scheduling update and verify the operator stays opt-in.
+
+The platform build and release enablement tests passed.

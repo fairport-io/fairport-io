@@ -18,3 +18,8 @@ RUN helm template check ./fairport-vm-operator-*.tgz --include-crds --namespace 
     grep -q '^kind: Deployment$' /tmp/packaged && \
     ! grep -q 'SECRET_ENCRYPTION_VERIFIED' /tmp/packaged
 RUN helm template check . --set fairport-vm-operator.enabled=true --set fairport-vm-operator.discovery.enabled=false > /tmp/off && ! grep -Eq 'DaemonSet|pods/log|DISCOVERY_DAEMONSET' /tmp/off
+RUN helm template check ./fairport-vm-operator-*.tgz --set fairport-vm-operator.enabled=true \
+      --show-only templates/deployment.yaml > /tmp/controller && \
+    grep -q 'preferredDuringSchedulingIgnoredDuringExecution:' /tmp/controller && \
+    test "$(grep -c 'key: node-role.kubernetes.io/control-plane' /tmp/controller)" = 2 && \
+    ! grep -q 'requiredDuringSchedulingIgnoredDuringExecution:' /tmp/controller

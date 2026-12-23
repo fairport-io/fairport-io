@@ -7,6 +7,12 @@ pod creation. The deployment runs unprivileged but can provision PVs and launch
 privileged worker helpers. Treat its image and service account as administrator
 assets. The tenant role includes access to Secrets in that namespace.
 
+The controller prefers control-plane nodes and tolerates their standard
+`NoSchedule` taint. It can run on eligible workers. Discovery and disk helpers
+stay on the hosts they serve. To clear the preference, set
+`fairport-vm-operator.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution`
+to `[]`. Set `fairport-vm-operator.tolerations` to `[]` to remove the toleration.
+
 ## Prerequisites
 
 - Install KubeVirt in `kubevirt`, Cilium enforcing CiliumNetworkPolicy and OpenEBS
