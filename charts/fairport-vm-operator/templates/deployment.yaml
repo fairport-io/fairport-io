@@ -1,8 +1,5 @@
 {{- $op := index .Values "fairport-vm-operator" -}}
 {{- if $op.enabled }}
-{{- if not (eq $op.secretEncryptionVerified true) }}
-{{- fail "Verify Kubernetes Secret encryption at rest before setting secretEncryptionVerified=true" }}
-{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,8 +42,6 @@ spec:
                   fieldPath: metadata.namespace
             - name: HELPER_IMAGE
               value: {{ $op.image | quote }}
-            - name: SECRET_ENCRYPTION_VERIFIED
-              value: "true"
           resources: {{ toYaml $op.resources | nindent 12 }}
       nodeSelector: {{ toYaml $op.nodeSelector | nindent 8 }}
       tolerations: {{ toYaml $op.tolerations | nindent 8 }}

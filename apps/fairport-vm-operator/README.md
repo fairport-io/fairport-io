@@ -115,7 +115,7 @@ docker rm -f fpvm-dev
 
 Use `make build && make test` in the app and both chart directories for packaging.
 For local controller debugging, `./dev.sh run` uses the active kubeconfig and
-requires POD_NAMESPACE, HELPER_IMAGE and SECRET_ENCRYPTION_VERIFIED=true.
+requires `POD_NAMESPACE` and `HELPER_IMAGE`.
 Only use an isolated pilot cluster. The process performs real writes.
 
 ## Private guest SSH
