@@ -89,8 +89,16 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 		return x, 0, fmt.Errorf("profile GPU count and device mapping must agree")
 	}
 	if hw := x.Accelerators; hw != nil {
-		if !x.Dedicated {
-			return x, 0, fmt.Errorf("GPU profiles require dedicated CPUs")
+		if hw.Sockets != 0 || hw.Threads != 0 {
+			if hw.Sockets == 0 || hw.Sockets > 256 || hw.Threads == 0 || hw.Threads > 2 || m.Cpu().Value()%int64(hw.Sockets*hw.Threads) != 0 {
+				return x, 0, fmt.Errorf("CPU count must fit the profile sockets and threads")
+			}
+		}
+		if size := hw.PCIHole64GiB; size > 65536 || size&(size-1) != 0 {
+			return x, 0, fmt.Errorf("PCI aperture must be a power of two in GiB")
+		}
+		if hw.InterleaveNUMA && x.Dedicated {
+			return x, 0, fmt.Errorf("NUMA interleaving requires shared CPU placement")
 		}
 		valid := func(key core.ResourceName) bool {
 			return strings.Contains(string(key), "/") && len(validation.IsQualifiedName(string(key))) == 0

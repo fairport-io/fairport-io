@@ -19,3 +19,20 @@ networking and GPU passthrough still require a dedicated pilot worker.
 Pin the scheduling update and verify the operator stays opt-in.
 
 The platform build and release enablement tests passed.
+
+## Agent Plan for encrypted GPU guests
+
+Use profile-controlled GPU topology and a fixed PCI aperture hook with the
+existing encrypted volume lifecycle. Test shared CPU placement, whole-device
+allocation, chart packaging and a stopped-disk migration with rollback.
+
+App and chart builds and tests, go vet and envtest passed. A hardware pilot
+booted an offline copy verified byte for byte, passed eight-GPU NCCL checks
+and closed and reopened the LUKS mapping through the operator.
+
+## Agent Plan for release version
+
+Preserve the released monitoring update and give the GPU operator upgrade
+its own platform version. Verify the packaged release and enablement test.
+
+The 1.1.16 platform build and release enablement checks passed.

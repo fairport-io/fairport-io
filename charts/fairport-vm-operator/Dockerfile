@@ -23,3 +23,16 @@ RUN helm template check ./fairport-vm-operator-*.tgz --set fairport-vm-operator.
     grep -q 'preferredDuringSchedulingIgnoredDuringExecution:' /tmp/controller && \
     test "$(grep -c 'key: node-role.kubernetes.io/control-plane' /tmp/controller)" = 2 && \
     ! grep -q 'requiredDuringSchedulingIgnoredDuringExecution:' /tmp/controller
+RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
+    tar tzf "$chart" | grep -q '/worker/fp-virt$'; \
+    if grep -Eq '^kind: (StorageClass|VMProfile|VMTenant)$' /tmp/packaged; then exit 1; fi; \
+    helm template check "$chart" -f example-values.yaml --set fairport-vm-operator.enabled=false > /tmp/disabled; \
+    if grep -q '^kind:' /tmp/disabled; then exit 1; fi; \
+    helm template check "$chart" -f example-values.yaml -n ops --set fairport-vm-operator.serviceAccount.name=custom --show-only templates/enrollment.yaml >/tmp/enrolled; \
+    for kind in StorageClass VMTenant VMProfile RoleBinding; do test "$(grep -c "^kind: $kind$" /tmp/enrolled)" = 1; done; \
+    grep -q 'name: ops-check-tenant' /tmp/enrolled; grep -q 'name: custom' /tmp/enrolled; \
+    grep -q 'namespace: "example-tenant"' /tmp/enrolled; grep -q 'namespace: ops' /tmp/enrolled; \
+    for ns in ops kube-system kubevirt default; do \
+      if helm template check "$chart" -n ops --set fairport-vm-operator.enabled=true --set "fairport-vm-operator.tenants.$ns.allowedProfiles[0]=small" >/dev/null 2>&1; then exit 1; fi; \
+    done
+RUN sh test-worker.sh

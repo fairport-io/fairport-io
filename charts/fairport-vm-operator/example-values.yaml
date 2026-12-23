@@ -1,0 +1,25 @@
+# Standalone chart, new cluster, pre-created namespace and qualified CPU worker.
+fairport-vm-operator:
+  enabled: true
+  createStorageClass: true
+  tenants:
+    example-tenant:
+      allowedProfiles: [cpu-small]
+  profiles:
+    cpu-small:
+      dedicatedCPUPlacement: false
+      imageURL: https://cloud-images.ubuntu.com/noble/20261215/noble-server-cloudimg-amd64.img
+      sha256: "8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757"
+      template:
+        spec:
+          nodeSelector:
+            fp.ai/vm-qualified: cpu-small
+          domain:
+            resources:
+              requests:
+                cpu: "4"
+                memory: 8Gi
+                gpu: 0
+          storage:
+            rootDisk:
+              size: 16Gi
