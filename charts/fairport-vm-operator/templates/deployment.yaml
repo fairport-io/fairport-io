@@ -35,6 +35,10 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+{{- if $op.discovery.enabled }}
+            - name: DISCOVERY_DAEMONSET
+              value: {{ .Release.Name }}-discovery
+{{- end }}
             - name: POD_NAMESPACE
               valueFrom:
                 fieldRef:

@@ -101,7 +101,7 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 	}
 	delete(m, "gpu")
 	x.Domain.Resources = api.Resources{Requests: m, Limits: m.DeepCopy()}
-	if b.NodeSelector["fp.ai/vm-qualified"] == "" {
+	if b.NodeSelector[qualifiedLabel] == "" {
 		return x, 0, fmt.Errorf("profile requires fp.ai/vm-qualified")
 	}
 	for k, value := range s.NodeSelector {

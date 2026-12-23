@@ -26,7 +26,15 @@ rules:
     verbs: [get]
   - apiGroups: [""]
     resources: [nodes]
-    verbs: [get, list]
+    verbs: [get, list{{ if $op.discovery.enabled }}, watch{{ end }}]
+{{- if $op.discovery.enabled }}
+  - apiGroups: ["compute.fp.ai"]
+    resources: [fairportvmhosts]
+    verbs: [get, create, delete]
+  - apiGroups: ["compute.fp.ai"]
+    resources: [fairportvmhosts/status]
+    verbs: [update]
+{{- end }}
   - apiGroups: [storage.k8s.io]
     resources: [storageclasses]
     verbs: [get]
@@ -83,10 +91,27 @@ metadata:
   namespace: {{ $ns }}
 rules:
 {{- if eq $ns "kubevirt" }}
+{{- if $op.discovery.enabled }}
+  - apiGroups: [kubevirt.io]
+    resources: [kubevirts]
+    verbs: [list]
+{{- end }}
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, create, delete]
 {{- else }}
+{{- if $op.discovery.enabled }}
+  - apiGroups: [apps]
+    resources: [daemonsets]
+    resourceNames: ["{{ $.Release.Name }}-discovery"]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+{{- end }}
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
     verbs: [get, create, update]

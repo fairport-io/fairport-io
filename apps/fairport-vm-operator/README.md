@@ -1,13 +1,14 @@
 # Fairport VM operator
 
 Operator-only alpha. The Go controller uses controller-runtime and the KubeVirt API.
-The [chart](../../charts/fairport-vm-operator) installs three CRDs. Individual VMs
+The [chart](../../charts/fairport-vm-operator) installs four CRDs. Individual VMs
 are Kubernetes objects. No VM inventory, controller SSH login or Ansible run is needed.
 
 ## API
 
 | Object | Scope | Purpose |
 | --- | --- | --- |
+| FairportVMHost (fpvmhost) | Cluster | Read-only inventory owned by the Kubernetes Node |
 | VMProfile | Cluster | Approved image URL and digest, placement constraints and resource ceilings |
 | VMTenant | Cluster | Name equals the enrolled namespace, profile allowlist and frontend policy |
 | FairportVM (fpvm) | Namespace | One guest, bootstrap Secret reference, overrides and desired state |
@@ -38,6 +39,28 @@ device pool. These generate KubeVirt GPU and host device entries. Device mapping
 only been unit tested. Large PCI apertures, NVSwitch, NUMA, vendor drivers, hardware
 recovery and near-bare-metal performance need separate qualification. No RDMA,
 confidential mode, hardware attestation or hooks are implemented in this alpha.
+
+## Host discovery
+
+Discovery runs automatically on qualified Linux nodes. To inspect another worker
+without making it available to VMs, follow the [discovery guide](../../charts/fairport-vm-operator/README.md#inspect-a-worker).
+The agent prints a report every 30 seconds. It runs as UID 0 to read PCI vital
+product data, drops all capabilities and has no host mounts or Kubernetes token.
+The controller reads the latest report from the operator's DaemonSet pod in its
+own namespace. Keep access to pod creation and logs in that namespace restricted.
+
+The host record contains node allocatable resources, PCI addresses, NUMA nodes,
+IOMMU groups, drivers, visible RDMA devices and permitted resource names.
+Inventory readiness describes hardware checks. Profile approval, KubeVirt
+device permissions and scheduler capacity still apply. An observed GPU class
+or management marker is not hardware attestation. Unknown VFIO functions and
+shared groups block GPU placement. Network devices are never added to a guest
+by discovery. RDMA partitioning and GPUDirect require separate qualification.
+
+GPU placement checks the Node UID, report age (under 90 seconds), isolation and
+whole-host GPU and fabric counts against the approved profile. Stale inventory
+blocks further GPU reconciliation without evicting a guest or bypassing deletion
+and disk cleanup. CPU-only profiles do not depend on a scanner report.
 
 ## Lifecycle
 

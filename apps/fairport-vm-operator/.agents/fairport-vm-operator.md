@@ -23,3 +23,18 @@ The CPU pilot booted Ubuntu on encrypted loop-backed storage. Guest SSH and
 sudo worked. A fresh SSH session succeeded after the controller stopped.
 An allowed tenant peer reached the Service. Dedicated storage and GPU
 qualification remain outstanding.
+
+## Agent Plan for portable host discovery
+
+- Collect read-only PCI, IOMMU and RDMA inventory on qualified nodes without API credentials.
+- Publish node-owned FairportVMHost status. Match fresh identity-bound reports against administrator-approved profiles and KubeVirt resources before GPU placement.
+- Keep authorization, driver binding and tenant networking separate. Preserve CPU guests and cleanup.
+- Test mixed hardware, spoofed or stale reports, replacement nodes, Helm opt-in and upgrade behavior.
+
+## Portable discovery results
+
+Scanner fixtures, device isolation and identity checks, a mock pod log API,
+envtest lifecycle, go vet, packaged chart and umbrella checks passed.
+The packaged scanner returned a report without network access, capabilities
+or host mounts. Physical deployments still require driver and device
+qualification. Upgrade the inventory CRD before upgrading an existing release.
