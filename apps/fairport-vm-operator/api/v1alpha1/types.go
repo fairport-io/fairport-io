@@ -102,6 +102,15 @@ type Template struct {
 
 // Accelerators are configured only by the administrator of a qualified profile.
 type Accelerators struct {
+	// Optional guest topology. Cores per socket are derived from the CPU request.
+	// +kubebuilder:validation:Maximum=256
+	Sockets uint32 `json:"sockets,omitempty"`
+	// +kubebuilder:validation:Maximum=2
+	Threads uint32 `json:"threads,omitempty"`
+	// Optional power-of-two 64-bit PCI aperture for large BAR devices.
+	// +kubebuilder:validation:Maximum=65536
+	PCIHole64GiB   uint32            `json:"pciHole64GiB,omitempty"`
+	InterleaveNUMA bool              `json:"interleaveNUMA,omitempty"`
 	GPUResource    core.ResourceName `json:"gpuResource"`
 	FabricResource core.ResourceName `json:"fabricResource,omitempty"`
 	// +kubebuilder:validation:Minimum=0

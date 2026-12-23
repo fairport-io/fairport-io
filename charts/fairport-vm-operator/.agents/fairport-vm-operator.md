@@ -26,3 +26,13 @@ and unchanged discovery placement in the packaged chart.
 
 Packaged chart tests passed. An upgrade render changed only the controller
 affinity and tolerations. Explicit empty lists cleared both defaults.
+
+## Agent Plan for encrypted GPU guests
+
+Use profile-controlled GPU topology and a fixed PCI aperture hook with the
+existing encrypted volume lifecycle. Test shared CPU placement, whole-device
+allocation, chart packaging and a stopped-disk migration with rollback.
+
+App and chart builds and tests, go vet and envtest passed. A hardware pilot
+booted an offline copy verified byte for byte, passed eight-GPU NCCL checks
+and closed and reopened the LUKS mapping through the operator.

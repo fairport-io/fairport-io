@@ -48,3 +48,13 @@ a clean installation and upgrades with existing values.
 The app and both chart builds and tests passed, including envtest and
 go vet. Omitting the old flag or supplying either legacy value rendered
 the same deployment. No changes to key generation or LUKS storage.
+
+## Agent Plan for encrypted GPU guests
+
+Use profile-controlled GPU topology and a fixed PCI aperture hook with the
+existing encrypted volume lifecycle. Test shared CPU placement, whole-device
+allocation, chart packaging and a stopped-disk migration with rollback.
+
+App and chart builds and tests, go vet and envtest passed. A hardware pilot
+booted an offline copy verified byte for byte, passed eight-GPU NCCL checks
+and closed and reopened the LUKS mapping through the operator.

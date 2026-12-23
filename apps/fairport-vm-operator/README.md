@@ -35,10 +35,22 @@ for a canary. A reservation survives a stop. A replacement node UID blocks reuse
 
 Profiles can set `spec.accelerators.gpuResource`, `fabricResource` and `fabricCount`
 alongside the template's GPU count. A positive count must match the entire advertised
-device pool. These generate KubeVirt GPU and host device entries. Device mapping has
-only been unit tested. Large PCI apertures, NVSwitch, NUMA, vendor drivers, hardware
-recovery and near-bare-metal performance need separate qualification. No RDMA,
-confidential mode, hardware attestation or hooks are implemented in this alpha.
+device pool. The operator maps all approved devices, boots with EFI and keeps
+requests equal to limits. The profile administrator may configure these fields
+under `spec.accelerators` after qualifying the host:
+
+| Field | Default and behavior |
+| --- | --- |
+| `sockets`, `threads` | Omit both to use the KubeVirt defaults. Set both for an explicit topology. The vCPU count must divide evenly by their product. |
+| `pciHole64GiB` | Zero uses firmware defaults. A power of two reserves a 64-bit PCI aperture for large BAR devices. |
+| `interleaveNUMA` | False. On shared CPUs, request memory interleaving across online NUMA nodes. Recheck locality and performance with RDMA. |
+
+The aperture and interleaving options require KubeVirt's Sidecar feature gate
+and a Python-capable sidecar shim. The operator creates an immutable, VM-owned
+ConfigMap from a fixed script. Keep write access to these ConfigMaps and direct
+KubeVirt VM creation restricted to administrators. The tenant API accepts no
+hook code. Qualify NUMA, firmware, GPU drivers and performance on each host
+type. RDMA, confidential mode and hardware attestation remain unsupported.
 
 ## Host discovery
 
@@ -141,6 +153,7 @@ can later connect to the Service DNS name on port 22 after the platform
 authorizes its specific source identity in the tenant ingress policy. The
 Service alone grants no cross-tenant policy exception or public ingress.
 
-On isolated CPU smoke workers without CPU Manager static pinning, an admin
-can set `VMProfile.spec.dedicatedCPUPlacement: false` and omit the CPU Manager
-selector. Placement defaults to dedicated and remains mandatory for GPUs.
+CPU placement defaults to dedicated. For a qualified shared-CPU worker,
+the administrator can set `VMProfile.spec.dedicatedCPUPlacement: false` and
+omit the CPU Manager selector. Host passthrough, exclusive host reservation,
+GPU isolation checks and matching resource requests and limits still apply.

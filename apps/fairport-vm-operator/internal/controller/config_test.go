@@ -1,9 +1,13 @@
 package controller
 
 import (
+	"context"
 	api "github.com/fairport-io/fairport-io/apps/fairport-vm-operator/api/v1alpha1"
 	core "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/runtime"
+	kv "kubevirt.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"strings"
 	"testing"
 )
@@ -101,6 +105,69 @@ func TestWholeNode(t *testing.T) {
 	}
 	if _, exists := d.Resources.Requests["gpu"]; exists {
 		t.Fatal("synthetic resource in native VM")
+	}
+	shared := false
+	profile.Spec.DedicatedCPUPlacement = &shared
+	hw := profile.Spec.Accelerators
+	hw.Sockets, hw.Threads, hw.PCIHole64GiB, hw.InterleaveNUMA = 2, 2, 16384, true
+	a.p, _, err = resolve(v, profile, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := a.render(true).Spec.Template
+	cpu := vm.Spec.Domain.CPU
+	if cpu.DedicatedCPUPlacement || cpu.Cores != 60 || cpu.Sockets != 2 || cpu.Threads != 2 || !strings.Contains(vm.ObjectMeta.Annotations["hooks.kubevirt.io/hookSidecars"], a.hook().Name) {
+		t.Fatal(vm)
+	}
+	scheme := runtime.NewScheme()
+	if err := kv.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	v.Name, v.UID, a.s.DiskID = "guest", "pilot", "test"
+	stopped := a.render(false)
+	stopped.UID = "original"
+	if len(stopped.Spec.Template.Spec.Domain.CPU.Features) != 0 {
+		t.Fatal("unexpected AMD feature")
+	}
+	a.amd = true
+	if features := a.render(true).Spec.Template.Spec.Domain.CPU.Features; len(features) != 1 || features[0].Name != "topoext" {
+		t.Fatal(features)
+	}
+	a.Reconciler = &Reconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(stopped).Build()}
+	a.ctx = context.Background()
+	if err := a.machine(true); err != pending {
+		t.Fatal("missing hook did not delay start", err)
+	}
+	cm := a.hook()
+	if err := a.read(cm); err != nil {
+		t.Fatal(err)
+	}
+	if !*cm.Immutable || cm.OwnerReferences[0].UID != stopped.UID || !strings.Contains(cm.Data["domain.py"], "size = 16384") {
+		t.Fatal("unexpected hook")
+	}
+	if err := a.machine(true); err != pending {
+		t.Fatal(err)
+	}
+	if err := a.read(stopped); err != nil || *stopped.Spec.RunStrategy != kv.RunStrategyAlways {
+		t.Fatal("guest did not start", err)
+	}
+	if features := stopped.Spec.Template.Spec.Domain.CPU.Features; len(features) != 1 || features[0].Name != "topoext" {
+		t.Fatal(features)
+	}
+	hw.PCIHole64GiB = 8192
+	if err := a.machine(true); err == nil || err == pending {
+		t.Fatal("accepted stale script")
+	}
+	if err := a.machine(false); err != pending {
+		t.Fatal("cannot stop with stale script", err)
+	}
+	hw.PCIHole64GiB = 16384
+	v.Spec.Domain.Resources.Requests = core.ResourceList{"cpu": resource.MustParse("239")}
+	if _, _, err = resolve(v, profile, tenant); err == nil {
+		t.Fatal("invalid topology accepted")
 	}
 	v.Spec.Domain.Resources.Requests = core.ResourceList{"gpu": resource.MustParse("1")}
 	if _, _, err = resolve(v, profile, tenant); err == nil {

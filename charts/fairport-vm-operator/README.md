@@ -20,14 +20,22 @@ to `[]`. Set `fairport-vm-operator.tolerations` to `[]` to remove the toleration
   Enable Secret encryption at rest on the API servers and protect etcd backups.
   Without it, a readable etcd snapshot can expose disk keys. The operator
   neither configures nor checks cluster encryption.
-- Qualify an idle worker with KVM, static CPU Manager, reserved host resources,
-  `kubevirt.io/cpumanager=true`, a dedicated thick `fp_vm` volume group, LVM2,
+- Qualify an idle worker with KVM, reserved host resources, a dedicated thick `fp_vm` volume group, LVM2,
   dm-crypt and cryptsetup, no swap, the approved `fp-virt` AppArmor profile
   and non-root block device access. Reserve the worker for this pilot.
+  Dedicated placement requires static CPU Manager and
+  `kubevirt.io/cpumanager=true`. On RKE2 set `nonroot-devices: true` on VM
+  workers before starting the agent. Verify the generated containerd config
+  has `device_ownership_from_security_context = true`.
   The chart never formats a physical disk or sets qualification labels.
 - Verify the approved HTTPS image URL and SHA-256. Allow the importer to fetch
   the image. Use a trusted image reference available in the operator and tenant
   namespaces. The release image must exist before enabling this chart.
+
+Before enabling GPU topology or domain hooks on an upgrade to 0.3, update
+the VMProfile CRD from `crds/compute.fp.ai_vmprofiles.yaml` and upgrade the
+operator chart. Check for the new fields with `kubectl explain vmprofile.spec.accelerators`.
+Only grant the operator access to trusted tenant namespaces.
 
 ## Inspect a worker
 

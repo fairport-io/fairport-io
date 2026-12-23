@@ -33,6 +33,7 @@ type run struct {
 	s        *api.FairportVMStatus
 	p        plan
 	internet bool
+	amd      bool
 }
 
 var pending = errors.New("waiting for dependencies")
@@ -240,6 +241,7 @@ func (a *run) step() error {
 		return err
 	}
 	a.internet = t.Spec.InternetAccess
+	a.amd = node.Labels["cpu-vendor.node.kubevirt.io/AMD"] == "true"
 	if err = a.policy(t.Spec); err != nil {
 		return err
 	}

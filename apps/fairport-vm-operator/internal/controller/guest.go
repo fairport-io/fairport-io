@@ -2,6 +2,7 @@ package controller
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"fmt"
 	api "github.com/fairport-io/fairport-io/apps/fairport-vm-operator/api/v1alpha1"
 	core "k8s.io/api/core/v1"
@@ -14,6 +15,7 @@ import (
 	"net/netip"
 	"reflect"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"strings"
 )
 
 // One policy per tenant, shared across VM lifetimes. Deny external traffic by default.
@@ -115,6 +117,20 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 	}
 	if hw := a.p.Accelerators; hw != nil {
 		devices := &spec.Domain.Devices
+		if hw.Sockets > 0 {
+			cpu := spec.Domain.CPU
+			cpu.Sockets, cpu.MaxSockets, cpu.Threads = hw.Sockets, hw.Sockets, hw.Threads
+			cpu.Cores = uint32(res.Requests.Cpu().Value() / int64(hw.Sockets*hw.Threads))
+			// Without topoext AMD guests enumerate sibling threads as separate cores.
+			if a.amd && cpu.Threads > 1 {
+				cpu.Features = []kv.CPUFeature{{Name: "topoext", Policy: "force"}}
+			}
+		}
+		if a.needsHook() {
+			annotations := vm.Spec.Template.ObjectMeta.Annotations
+			annotations["kubevirt.io/pci-topology-version"] = "v3"
+			annotations["hooks.kubevirt.io/hookSidecars"] = fmt.Sprintf(`[{"args":["--version","v1alpha2"],"configMap":{"name":"%s","key":"domain.py","hookPath":"/usr/bin/onDefineDomain"}}]`, a.hook().Name)
+		}
 		for i := int64(0); i < a.p.GPUs; i++ {
 			devices.GPUs = append(devices.GPUs, kv.GPU{Name: fmt.Sprintf("gpu%d", i), DeviceName: string(hw.GPUResource)})
 		}
@@ -126,9 +142,24 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 	return vm
 }
 
+//go:embed domain.py
+var domainHook string
+
+func (a *run) needsHook() bool {
+	hw := a.p.Accelerators
+	return hw != nil && (hw.PCIHole64GiB != 0 || hw.InterleaveNUMA)
+}
+func (a *run) hook() *core.ConfigMap {
+	return &core.ConfigMap{ObjectMeta: a.metadata(a.v.Namespace, a.id()+"-domain")}
+}
 func (a *run) machine(on bool) error {
 	vm := a.render(on)
 	target := *vm.Spec.RunStrategy
+	features := vm.Spec.Template.Spec.Domain.CPU.Features
+	// Start only after the immutable domain hook is bound to this VM's UID.
+	if a.needsHook() {
+		vm.Spec.RunStrategy = ptr.To(kv.RunStrategyHalted)
+	}
 	if err := a.ensure(vm); err != nil {
 		return err
 	}
@@ -136,7 +167,24 @@ func (a *run) machine(on bool) error {
 	if t == nil || len(t.Spec.Volumes) != 2 || t.Spec.Volumes[0].PersistentVolumeClaim == nil || t.Spec.Volumes[0].PersistentVolumeClaim.ClaimName != a.id() || t.Spec.NodeSelector[hostLabel] != a.s.NodeName {
 		return fmt.Errorf("unexpected guest disk or placement")
 	}
+	if on && a.needsHook() {
+		hw := a.p.Accelerators
+		script := strings.NewReplacer("__GIB__", fmt.Sprint(hw.PCIHole64GiB), "__INTERLEAVE__", fmt.Sprint(hw.InterleaveNUMA)).Replace(domainHook)
+		cm := a.hook()
+		cm.Immutable = ptr.To(true)
+		cm.OwnerReferences = []m.OwnerReference{{APIVersion: "kubevirt.io/v1", Kind: "VirtualMachine", Name: vm.Name, UID: vm.UID}}
+		cm.Data = map[string]string{"domain.py": script}
+		if err := a.ensure(cm); err != nil {
+			return err
+		}
+		if !ptr.Deref(cm.Immutable, false) || cm.Data["domain.py"] != script || len(cm.OwnerReferences) != 1 || cm.OwnerReferences[0].UID != vm.UID {
+			return fmt.Errorf("unexpected domain hook")
+		}
+	}
 	if ptr.Deref(vm.Spec.RunStrategy, "") != target {
+		if on && len(features) > 0 && t.Spec.Domain.CPU != nil && len(t.Spec.Domain.CPU.Features) == 0 {
+			t.Spec.Domain.CPU.Features = features
+		}
 		vm.Spec.RunStrategy = &target
 		if err := a.Update(a.ctx, vm); err != nil {
 			return err
