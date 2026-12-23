@@ -5,8 +5,10 @@ profiles and installation. GET /metrics checks the process. GET
 /redfish?target=192.0.2.10&module=node1 scrapes one configured BMC.
 
 Mount the chart's exporter.json at /config/exporter.json and the IPMI
-exporter's YAML at /credentials/config.yml. Each scrape rereads the
-selected module's user and pass. System CA validation is the default.
+exporter's YAML at /credentials/config.yml. Overlapping requests for the same target on one
+exporter share a single BMC read and HTTP response. A waiting request returns
+503 if its `timeoutSeconds` expires. The next scrape rereads the selected
+module's user and pass; completed responses are not cached. System CA validation is the default.
 A target fingerprint pins the exact leaf certificate before Basic auth.
 Setting `tls.insecureSkipVerify` to true skips server verification for unpinned
 targets and can expose credentials to impersonation. It defaults to false.

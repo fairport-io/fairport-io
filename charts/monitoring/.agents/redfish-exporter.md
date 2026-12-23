@@ -8,6 +8,8 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 
 ## Agent Plan
 
+- [x] Pin exporter 0.2.0 in monitoring 1.2.3 and verify opt-in defaults.
+
 - [x] Verify separate hardware and optional port scrape status.
 - [x] Verify GPU sensors, slot matching and the NY1 GPU table.
 - [x] Keep port rows readable at full inventory size and verify the preview.
@@ -28,6 +30,9 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 - [x] Ship opt-in TLS verification bypass and verify the release chain.
 
 ## Agent verification
+
+Verified the 1.1.15 → 1.2.3 → 0.2.0 pins against VERSION files and unchanged
+opt-in defaults using parsed YAML. Local make and Helm unavailable.
 
 Build and tests passed. Verified opt-in rendering, shared Secret overrides, the NetworkPolicy and the packaged configuration with IPMI disabled. No deployment or installer changes.
 

@@ -6,7 +6,15 @@ Add a standalone Prometheus Redfish exporter and opt-in monitoring chart integra
 Reuse the IPMI module Secret. Configure resource paths, values, labels and bounded
 event summaries in Helm. Support read-only BMC access without a host agent.
 
+Overlapping requests for the same validated target in one exporter process share
+one collection and its HTTP result. Other targets remain independent. Never reuse
+a completed result for a new scrape.
+
 ## Agent Plan
+
+- [x] Distinguish follower wait expiry from a leader timeout and verify cleanup and retry.
+- [x] Replace busy rejections with bounded waits and verify concurrent requests, errors and retries.
+- [x] Update the exporter documentation and version, then run offline checks.
 
 - [x] Verify separate hardware and optional port scrape status.
 - [x] Verify GPU sensors, slot matching and the NY1 GPU table.
@@ -21,6 +29,10 @@ event summaries in Helm. Support read-only BMC access without a host agent.
 - [x] Ship opt-in TLS verification bypass and verify the release chain.
 
 ## Agent verification
+
+0.2.0: Reproduced the overlapping 503 and the incorrect 503 for a leader
+`TimeoutError` before their respective fixes. All 15 offline tests passed
+with system Python. Container build and test pending CI (no local make or Docker).
 
 Build and tests passed. Nine offline tests passed. Sampled Aivres, Supermicro and Compal over read-only Redfish. Confirmed paginated Compal inventory and first-page event summaries.
 

@@ -29,3 +29,10 @@ allocation, chart packaging and a stopped-disk migration with rollback.
 App and chart builds and tests, go vet and envtest passed. A hardware pilot
 booted an offline copy verified byte for byte, passed eight-GPU NCCL checks
 and closed and reopened the LUKS mapping through the operator.
+
+## Agent Plan for release version
+
+Preserve the released monitoring update and give the GPU operator upgrade
+its own platform version. Verify the packaged release and enablement test.
+
+The 1.1.16 platform build and release enablement checks passed.
