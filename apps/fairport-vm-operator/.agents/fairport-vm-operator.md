@@ -38,3 +38,13 @@ envtest lifecycle, go vet, packaged chart and umbrella checks passed.
 The packaged scanner returned a report without network access, capabilities
 or host mounts. Physical deployments still require driver and device
 qualification. Upgrade the inventory CRD before upgrading an existing release.
+
+## Agent Plan for operator startup
+
+Remove the Secret encryption acknowledgment from Helm and manager startup.
+Keep disk encryption, key handling and the operator opt-in unchanged. Test
+a clean installation and upgrades with existing values.
+
+The app and both chart builds and tests passed, including envtest and
+go vet. Omitting the old flag or supplying either legacy value rendered
+the same deployment. No changes to key generation or LUKS storage.

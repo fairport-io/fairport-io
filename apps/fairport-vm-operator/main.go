@@ -27,8 +27,8 @@ func main() {
 	must(clientgo.AddToScheme(s))
 	must(kv.AddToScheme(s))
 	ns, image := os.Getenv("POD_NAMESPACE"), os.Getenv("HELPER_IMAGE")
-	if ns == "" || image == "" || os.Getenv("SECRET_ENCRYPTION_VERIFIED") != "true" {
-		panic("require POD_NAMESPACE, HELPER_IMAGE and verified Secret encryption")
+	if ns == "" || image == "" {
+		panic("require POD_NAMESPACE and HELPER_IMAGE")
 	}
 	cfg := ctrl.GetConfigOrDie()
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: s, Metrics: metrics.Options{BindAddress: "0"}, LeaderElection: true, LeaderElectionID: "fairport-vm-operator.compute.fp.ai", LeaderElectionNamespace: ns})

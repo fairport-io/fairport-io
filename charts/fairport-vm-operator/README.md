@@ -10,9 +10,10 @@ assets. The tenant role includes access to Secrets in that namespace.
 ## Prerequisites
 
 - Install KubeVirt in `kubevirt`, Cilium enforcing CiliumNetworkPolicy and OpenEBS
-  LVM LocalPV. Configure Kubernetes Secret encryption at rest on all API servers,
-  verify it against etcd and protect backups. The Helm flag is an operator
-  acknowledgement. The controller cannot inspect the API servers' storage encryption.
+  LVM LocalPV. The operator stores each LUKS disk key in a Kubernetes Secret.
+  Enable Secret encryption at rest on the API servers and protect etcd backups.
+  Without it, a readable etcd snapshot can expose disk keys. The operator
+  neither configures nor checks cluster encryption.
 - Qualify an idle worker with KVM, static CPU Manager, reserved host resources,
   `kubevirt.io/cpumanager=true`, a dedicated thick `fp_vm` volume group, LVM2,
   dm-crypt and cryptsetup, no swap, the approved `fp-virt` AppArmor profile
@@ -67,7 +68,6 @@ other policies and host exceptions. Changing an existing policy requires review.
 helm upgrade --install fairport-vm-operator charts/fairport-vm-operator \
   -n fp-vm-system --create-namespace \
   --set fairport-vm-operator.enabled=true \
-  --set fairport-vm-operator.secretEncryptionVerified=true \
   --set-string fairport-vm-operator.image="${OPERATOR_IMAGE:?set a trusted image reference}"
 
 examples=apps/fairport-vm-operator/examples
@@ -99,7 +99,6 @@ values:
     enabled: true
     fairport-vm-operator:
       enabled: true
-      secretEncryptionVerified: true
 ```
 
 Helm installs CRDs from `crds/` on initial install even if the standalone

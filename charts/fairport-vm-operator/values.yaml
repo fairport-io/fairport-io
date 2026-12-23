@@ -1,7 +1,6 @@
 fairport-vm-operator:
   enabled: false
-  secretEncryptionVerified: false
-  image: ghcr.io/fairport-io/apps/fairport-vm-operator:0.2.0
+  image: ghcr.io/fairport-io/apps/fairport-vm-operator:0.2.1
   imagePullPolicy: IfNotPresent
   replicaCount: 1
   serviceAccount:
