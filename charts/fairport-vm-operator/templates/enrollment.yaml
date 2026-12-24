@@ -1,6 +1,21 @@
 {{- $op := index .Values "fairport-vm-operator" -}}
 {{- if $op.enabled }}
 {{- if $op.createStorageClass }}
+{{- $class := lookup "storage.k8s.io/v1" "StorageClass" "" "fp-vm-lvm" }}
+{{- $render := empty $class }}
+{{- if $class }}
+{{- $params := $class.parameters | default dict }}
+{{- if or (ne $class.provisioner "local.csi.openebs.io") (ne $params.storage "lvm") (ne $params.volgroup "fp_vm") (ne $class.volumeBindingMode "WaitForFirstConsumer") (ne $class.reclaimPolicy "Delete") (not $class.allowVolumeExpansion) }}
+{{- fail "Incompatible fp-vm-lvm StorageClass. Expected local.csi.openebs.io, storage=lvm, volgroup=fp_vm, WaitForFirstConsumer, Delete and volume expansion enabled." }}
+{{- end }}
+{{- $annotations := $class.metadata.annotations | default dict }}
+{{- $labels := $class.metadata.labels | default dict }}
+{{- $render = and (eq (index $annotations "meta.helm.sh/release-name") .Release.Name) (eq (index $annotations "meta.helm.sh/release-namespace") .Release.Namespace) }}
+{{- if and $render (ne (index $labels "app.kubernetes.io/managed-by") "Helm") }}
+{{- fail "Incomplete Helm ownership metadata on fp-vm-lvm. Check app.kubernetes.io/managed-by before upgrading." }}
+{{- end }}
+{{- end }}
+{{- if $render }}
 ---
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
@@ -14,9 +29,10 @@ volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: true
 reclaimPolicy: Delete
 {{- end }}
+{{- end }}
 {{- range $name, $spec := $op.profiles }}
 ---
-apiVersion: compute.fp.ai/v1alpha1
+apiVersion: compute.fairport.ai/v1alpha1
 kind: VMProfile
 metadata:
   name: {{ $name | quote }}
@@ -27,7 +43,7 @@ spec: {{ toYaml $spec | nindent 2 }}
 {{- fail (printf "Invalid or reserved VM tenant namespace %q" $ns) }}
 {{- end }}
 ---
-apiVersion: compute.fp.ai/v1alpha1
+apiVersion: compute.fairport.ai/v1alpha1
 kind: VMTenant
 metadata:
   name: {{ $ns | quote }}

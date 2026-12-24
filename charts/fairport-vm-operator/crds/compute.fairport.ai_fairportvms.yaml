@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.19.0
-  name: fairportvms.compute.fp.ai
+  name: fairportvms.compute.fairport.ai
 spec:
-  group: compute.fp.ai
+  group: compute.fairport.ai
   names:
     kind: FairportVM
     listKind: FairportVMList
@@ -499,6 +499,20 @@ spec:
                     x-kubernetes-map-type: atomic
                 required:
                 - userDataSecretRef
+                type: object
+              confidentialComputing:
+                properties:
+                  enabled:
+                    type: boolean
+                  provider:
+                    default: Auto
+                    enum:
+                    - Auto
+                    - TDX
+                    - SEV-SNP
+                    type: string
+                required:
+                - enabled
                 type: object
               domain:
                 properties:

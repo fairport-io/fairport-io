@@ -20,7 +20,7 @@ import (
 
 // One policy per tenant, shared across VM lifetimes. Deny external traffic by default.
 func (a *run) policy(tenant api.TenantSpec) error {
-	peer := map[string]any{"matchLabels": map[string]any{"compute.fp.ai/guest": "true"}}
+	peer := map[string]any{"matchLabels": map[string]any{"compute.fairport.ai/guest": "true"}}
 	spec := map[string]any{"endpointSelector": peer, "ingress": []any{map[string]any{"fromEndpoints": []any{peer}}}, "egress": []any{map[string]any{"toEndpoints": []any{peer}}}}
 	if tenant.InternetAccess {
 		if len(tenant.ExcludedCIDRs) == 0 {
@@ -79,6 +79,9 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 	}
 	selector := a.p.DeepCopy().NodeSelector
 	selector[hostLabel] = a.s.NodeName
+	if a.diskGID != nil {
+		selector[enrollment] = "true"
+	}
 	affinity := a.p.Affinity.DeepCopy()
 	if affinity == nil {
 		affinity = &core.Affinity{}
@@ -95,7 +98,7 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 	mac := net.HardwareAddr(append([]byte{2}, sum[:5]...)).String()
 	res := a.p.Domain.Resources
 	vm.Spec = kv.VirtualMachineSpec{RunStrategy: &strategy, Template: &kv.VirtualMachineInstanceTemplateSpec{
-		ObjectMeta: m.ObjectMeta{Labels: map[string]string{"compute.fp.ai/guest": "true", owner: string(a.v.UID)}, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/compute": "localhost/fp-virt"}},
+		ObjectMeta: m.ObjectMeta{Labels: map[string]string{"compute.fairport.ai/guest": "true", owner: string(a.v.UID)}, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/compute": "localhost/fp-virt"}},
 		Spec: kv.VirtualMachineInstanceSpec{
 			NodeSelector: selector, Tolerations: a.p.Tolerations, Affinity: affinity,
 			Domain: kv.DomainSpec{
@@ -137,6 +140,14 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 		for i := int32(0); i < hw.FabricCount; i++ {
 			devices.HostDevices = append(devices.HostDevices, kv.HostDevice{Name: fmt.Sprintf("fabric%d", i), DeviceName: string(hw.FabricResource)})
 		}
+	}
+	switch a.p.LaunchProvider {
+	case "TDX":
+		spec.Domain.LaunchSecurity = &kv.LaunchSecurity{TDX: &kv.TDX{}}
+	case "SEV-SNP":
+		spec.Domain.LaunchSecurity = &kv.LaunchSecurity{SNP: &kv.SEVSNP{}}
+	}
+	if a.p.Accelerators != nil || spec.Domain.LaunchSecurity != nil {
 		spec.Domain.Firmware = &kv.Firmware{Bootloader: &kv.Bootloader{EFI: &kv.EFI{SecureBoot: ptr.To(false)}}}
 	}
 	return vm
@@ -154,6 +165,7 @@ func (a *run) hook() *core.ConfigMap {
 }
 func (a *run) machine(on bool) error {
 	vm := a.render(on)
+	expected := vm.Spec.Template.Spec.Domain.LaunchSecurity
 	target := *vm.Spec.RunStrategy
 	features := vm.Spec.Template.Spec.Domain.CPU.Features
 	// Start only after the immutable domain hook is bound to this VM's UID.
@@ -166,6 +178,9 @@ func (a *run) machine(on bool) error {
 	t := vm.Spec.Template
 	if t == nil || len(t.Spec.Volumes) != 2 || t.Spec.Volumes[0].PersistentVolumeClaim == nil || t.Spec.Volumes[0].PersistentVolumeClaim.ClaimName != a.id() || t.Spec.NodeSelector[hostLabel] != a.s.NodeName {
 		return fmt.Errorf("unexpected guest disk or placement")
+	}
+	if on && !reflect.DeepEqual(t.Spec.Domain.LaunchSecurity, expected) {
+		return fmt.Errorf("unexpected guest launch security")
 	}
 	if on && a.needsHook() {
 		hw := a.p.Accelerators
@@ -196,6 +211,15 @@ func (a *run) machine(on bool) error {
 	}
 	if !vm.Status.Ready {
 		return pending
+	}
+	if expected != nil {
+		instance := &kv.VirtualMachineInstance{}
+		if err := a.Get(a.ctx, client.ObjectKeyFromObject(vm), instance); err != nil {
+			return err
+		}
+		if !m.IsControlledBy(instance, vm) || instance.Status.NodeName != a.s.NodeName || !reflect.DeepEqual(instance.Spec.Domain.LaunchSecurity, expected) {
+			return fmt.Errorf("unexpected instance launch security or placement")
+		}
 	}
 	return nil
 }

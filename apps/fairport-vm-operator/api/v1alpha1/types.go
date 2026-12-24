@@ -1,5 +1,5 @@
 // +kubebuilder:object:generate=true
-// +groupName=compute.fp.ai
+// +groupName=compute.fairport.ai
 package v1alpha1
 
 import (
@@ -9,7 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-var GroupVersion = schema.GroupVersion{Group: "compute.fp.ai", Version: "v1alpha1"}
+var GroupVersion = schema.GroupVersion{Group: "compute.fairport.ai", Version: "v1alpha1"}
 
 func AddToScheme(s *runtime.Scheme) {
 	s.AddKnownTypes(GroupVersion, &FairportVM{}, &FairportVMList{}, &VMProfile{}, &VMProfileList{}, &VMTenant{}, &VMTenantList{}, &FairportVMHost{}, &FairportVMHostList{})
@@ -45,9 +45,16 @@ type SSHAccess struct {
 type Access struct {
 	SSH SSHAccess `json:"ssh,omitempty"`
 }
+type ConfidentialComputing struct {
+	Enabled bool `json:"enabled"`
+	// +kubebuilder:default=Auto
+	// +kubebuilder:validation:Enum=Auto;TDX;SEV-SNP
+	Provider string `json:"provider,omitempty"`
+}
 type FairportVMSpec struct {
-	Access       Access `json:"access,omitempty"`
-	TemplateSpec `json:",inline"`
+	ConfidentialComputing *ConfidentialComputing `json:"confidentialComputing,omitempty"`
+	Access                Access                 `json:"access,omitempty"`
+	TemplateSpec          `json:",inline"`
 	// +kubebuilder:validation:MinLength=1
 	Profile   string    `json:"profile"`
 	CloudInit CloudInit `json:"cloudInit"`

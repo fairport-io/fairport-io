@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,14 +21,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const qualifiedLabel = "fp.ai/vm-qualified"
-const discoverLabel = "compute.fp.ai/discovery"
+const qualifiedLabel = "fairport.ai/vm-qualified"
+const discoverLabel = "compute.fairport.ai/discovery"
 const expiry = 90 * time.Second
 
 type HostReconciler struct {
 	client.Client
-	Namespace, DaemonSet string
-	Pods                 coreclient.PodInterface
+	Namespace, DaemonSet, Image, AppArmor string
+	Pods                                  coreclient.PodInterface
 }
 
 func (r *HostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -40,7 +41,17 @@ func (r *HostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err != nil && !kerr.IsNotFound(err) {
 		return ctrl.Result{}, err
 	}
-	if (n.Labels[qualifiedLabel] == "" && n.Labels[discoverLabel] != "true") || n.DeletionTimestamp != nil {
+	managed := n.Labels[enrollment] == "true"
+	if !managed && err == nil && m.IsControlledBy(h, n) && n.DeletionTimestamp == nil && (n.Labels[prepared] != "" || h.Status.Reason == "PreparingWorker" || h.Status.Reason == "RegisteringDevices" || h.Status.Reason == "WaitingForDeviceCapacity") {
+		reason, withdrawErr := r.withdraw(ctx, n)
+		h.Status.Ready = false
+		h.Status.Reason = reason
+		if err := r.Status().Update(ctx, h); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{RequeueAfter: 10 * time.Second}, withdrawErr
+	}
+	if (!managed && n.Labels[qualifiedLabel] == "" && n.Labels[discoverLabel] != "true") || n.DeletionTimestamp != nil {
 		if err == nil && m.IsControlledBy(h, n) {
 			return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, h, client.Preconditions{UID: &h.UID}))
 		}
@@ -58,18 +69,32 @@ func (r *HostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if !m.IsControlledBy(h, n) {
 		return retry, fmt.Errorf("host inventory belongs to a different node UID")
 	}
-	inv, allowed, err := r.report(ctx, n)
+	inv, k, err := r.report(ctx, n)
+	var allowed []kv.PciHostDevice
+	if k != nil && k.Spec.Configuration.PermittedHostDevices != nil {
+		allowed = append([]kv.PciHostDevice{}, k.Spec.Configuration.PermittedHostDevices.PciHostDevices...)
+	}
 	if err != nil {
 		ctrl.LoggerFrom(ctx).Info("Waiting for discovery", "node", n.Name, "reason", err.Error())
 	}
 	h.Status = assess(n, inv, allowed, time.Now())
+	if managed && err == nil {
+		reason, prepErr := r.prepare(ctx, n, &h.Status, k)
+		if prepErr != nil {
+			ctrl.LoggerFrom(ctx).Error(prepErr, "Worker preparation blocked", "node", n.Name)
+		}
+		if reason != "" {
+			h.Status.Ready = false
+			h.Status.Reason = reason
+		}
+	}
 	if err = r.Status().Update(ctx, h); err != nil {
 		return ctrl.Result{}, err
 	}
 	return retry, nil
 }
 
-func (r *HostReconciler) report(ctx context.Context, n *core.Node) (api.Inventory, []kv.PciHostDevice, error) {
+func (r *HostReconciler) report(ctx context.Context, n *core.Node) (api.Inventory, *kv.KubeVirt, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var empty api.Inventory
@@ -101,10 +126,7 @@ func (r *HostReconciler) report(ctx context.Context, n *core.Node) (api.Inventor
 		if len(list.Items) != 1 {
 			return empty, nil, fmt.Errorf("expected one KubeVirt installation")
 		}
-		if hd := list.Items[0].Spec.Configuration.PermittedHostDevices; hd != nil {
-			return inv, append([]kv.PciHostDevice{}, hd.PciHostDevices...), nil
-		}
-		return inv, nil, nil
+		return inv, &list.Items[0], nil
 	}
 	return empty, nil, fmt.Errorf("discovery pod unavailable")
 }
@@ -171,12 +193,35 @@ func fresh(s api.HostStatus, now time.Time) bool {
 	return age >= -5*time.Second && age < expiry
 }
 
+func launchProvider(n *core.Node) string {
+	tdx := n.Labels[kv.TDXLabel] == "true"
+	snp := n.Labels[kv.SEVSNPLabel] == "true"
+	if tdx == snp {
+		return ""
+	}
+	if tdx {
+		return "TDX"
+	}
+	return "SEV-SNP"
+}
+
 func (a *run) eligible(n *core.Node) (bool, error) {
+	if want := a.p.LaunchProvider; want != "" {
+		got := launchProvider(n)
+		if got == "" || (want != "Auto" && got != want) {
+			return false, nil
+		}
+	}
 	if !matches(n, a.p) {
 		return false, nil
 	}
 	hw := a.p.Accelerators
-	if hw == nil || !a.Discovery {
+	_, hasLabel := n.Labels[enrollment]
+	managed := hasLabel || n.Labels[prepared] != ""
+	if managed && (!a.Discovery || n.Labels[enrollment] != "true" || n.Labels["fairport.io/vm"] == "true" || n.Labels[prepared] != preparationID(n)) {
+		return false, nil
+	}
+	if !managed && (hw == nil || !a.Discovery) {
 		return true, nil
 	}
 	h := &api.FairportVMHost{}
@@ -184,10 +229,32 @@ func (a *run) eligible(n *core.Node) (bool, error) {
 		return false, client.IgnoreNotFound(err)
 	}
 	s := h.Status
-	if !m.IsControlledBy(h, n) || s.NodeUID != string(n.UID) || !s.Ready || !fresh(s, time.Now()) || int64(s.GPUs) != a.p.GPUs || s.Fabric != hw.FabricCount {
+	if !m.IsControlledBy(h, n) || s.NodeUID != string(n.UID) || !s.Ready || !fresh(s, time.Now()) || int64(s.GPUs) != a.p.GPUs || hw != nil && s.Fabric != hw.FabricCount {
 		return false, nil
 	}
+	if managed {
+		if a.s.DiskID == "" {
+			free, err := capacityGiB(a.ctx, a.Client, n.Name, false)
+			if err != nil || free < a.requestGiB+1 {
+				return false, err
+			}
+		}
+		gid, err := strconv.ParseInt(n.Labels[diskGroup], 10, 32)
+		if err != nil || gid <= 0 {
+			return false, nil
+		}
+		a.diskGID = &gid
+	}
+	if hw == nil {
+		return s.Fabric == 0, nil
+	}
 	for _, d := range s.Devices {
+		if a.gpuSelector != "" && d.Role == "gpu" && !strings.EqualFold(a.gpuSelector, d.Selector) {
+			return false, nil
+		}
+		if managed && (d.Role == "gpu" || d.Role == "fabric") && d.Resource == "" {
+			return false, nil
+		}
 		if d.Resource != "" && (d.Role == "gpu" && d.Resource != string(hw.GPUResource) || d.Role == "fabric" && d.Resource != string(hw.FabricResource)) {
 			return false, nil
 		}

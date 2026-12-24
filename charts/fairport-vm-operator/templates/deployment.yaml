@@ -1,5 +1,8 @@
 {{- $op := index .Values "fairport-vm-operator" -}}
 {{- if $op.enabled }}
+{{- if .Capabilities.APIVersions.Has "compute.fp.ai/v1alpha1" }}
+{{- fail "Legacy VM API detected. Keep the existing controller until guest disks and reservations have been migrated or retired." }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,6 +38,9 @@ spec:
 {{- if $op.discovery.enabled }}
             - name: DISCOVERY_DAEMONSET
               value: {{ .Release.Name }}-discovery
+            - name: WORKER_APPARMOR
+              value: |
+{{ .Files.Get "worker/fp-virt" | indent 16 }}
 {{- end }}
             - name: POD_NAMESPACE
               valueFrom:

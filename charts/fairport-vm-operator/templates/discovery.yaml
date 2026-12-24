@@ -24,9 +24,11 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - {key: fp.ai/vm-qualified, operator: Exists}
+                  - {key: fairport.ai/vm-qualified, operator: Exists}
               - matchExpressions:
-                  - {key: compute.fp.ai/discovery, operator: In, values: ["true"]}
+                  - {key: compute.fairport.ai/discovery, operator: In, values: ["true"]}
+              - matchExpressions:
+                  - {key: fairport.ai.node-restriction.kubernetes.io/vm-host, operator: In, values: ["true"]}
       tolerations:
         - operator: Exists
           effect: NoSchedule

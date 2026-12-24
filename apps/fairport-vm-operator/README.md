@@ -29,7 +29,7 @@ The API accepts the following fields in `spec`.
 | storage.rootDisk.size | Inherit profile or 128Gi. Whole GiB from 8 to 65536, one extra GiB for LUKS2 |
 
 The scheduler reserves an available Ready node matching the profile's
-`fp.ai/vm-qualified` selector. The hostname label must equal its Kubernetes name.
+`fairport.ai/vm-qualified` selector. The hostname label must equal its Kubernetes name.
 Required node affinity and taints are checked during selection. Kubernetes evaluates
 pod affinity and available capacity when scheduling. Prefer explicit hostname selection
 for a canary. A reservation survives a stop. A replacement node UID blocks reuse.
@@ -51,7 +51,26 @@ and a Python-capable sidecar shim. The operator creates an immutable, VM-owned
 ConfigMap from a fixed script. Keep write access to these ConfigMaps and direct
 KubeVirt VM creation restricted to administrators. The tenant API accepts no
 hook code. Qualify NUMA, firmware, GPU drivers and performance on each host
-type. RDMA, confidential mode and hardware attestation remain unsupported.
+type. RDMA and hardware attestation remain unsupported.
+
+## Confidential CPU launch
+
+On a new VM set `spec.confidentialComputing: {enabled: true, provider: Auto}`.
+Auto requires exactly one KubeVirt capability label, `kubevirt.io/tdx=true`
+or `kubevirt.io/sev-snp=true`. Pin `TDX` or `SEV-SNP` to require one
+technology. Use compatible host firmware, KVM, guest EFI and KubeVirt
+feature gates. Never set capability labels by hand.
+
+Upgrade the controller and CRD before submitting requests. Use strict field
+validation and confirm the stored request. An old CRD can prune unknown fields.
+Omitting the block keeps ordinary guests unchanged. Changing an existing
+disk's launch provider requires a stopped, destructive reimage. Check the
+resolved mode with `kubectl get vmi NAME -o jsonpath='{.spec.domain.launchSecurity}'`.
+
+The controller checks the KubeVirt launch request and instance placement.
+This does not attest the guest, protect host-managed disk keys from host
+administrators, or enable GPU confidential mode. Keep secrets out of bootstrap
+data and qualify device passthrough separately.
 
 ## Host discovery
 
@@ -73,7 +92,10 @@ by discovery. RDMA partitioning and GPUDirect require separate qualification.
 GPU placement checks the Node UID, report age (under 90 seconds), isolation and
 whole-host GPU and fabric counts against the approved profile. Stale inventory
 blocks further GPU reconciliation without evicting a guest or bypassing deletion
-and disk cleanup. CPU-only profiles do not depend on a scanner report.
+and disk cleanup. Manually qualified CPU-only workers do not need discovery.
+[Operator-prepared workers](../../charts/fairport-vm-operator/README.md#prepare-a-joined-worker)
+require a fresh report and matching boot identity for every profile. The
+privileged preparation Job is separate from the read-only scanner.
 
 ## Lifecycle
 

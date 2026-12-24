@@ -17,12 +17,13 @@ import (
 
 const gib = 1 << 30
 const hostLabel = "kubernetes.io/hostname"
-const owner = "compute.fp.ai/owner"
-const finalizer = "compute.fp.ai/storage"
+const owner = "compute.fairport.ai/owner"
+const finalizer = "compute.fairport.ai/storage"
 const pool = "fp-vm-lvm"
 
 type plan struct {
-	Dedicated bool
+	LaunchProvider string `json:",omitempty"`
+	Dedicated      bool
 	api.TemplateSpec
 	Image, Checksum, Secret string
 	Accelerators            *api.Accelerators
@@ -52,6 +53,16 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 	s := v.Spec
 	b := p.Spec.Template.Spec
 	x := plan{Dedicated: p.Spec.DedicatedCPUPlacement == nil || *p.Spec.DedicatedCPUPlacement, TemplateSpec: *b.DeepCopy(), Image: p.Spec.ImageURL, Checksum: p.Spec.SHA256, Secret: s.CloudInit.UserDataSecretRef.Name}
+	if cc := s.ConfidentialComputing; cc != nil && cc.Enabled {
+		switch cc.Provider {
+		case "", "Auto":
+			x.LaunchProvider = "Auto"
+		case "SEV-SNP", "TDX":
+			x.LaunchProvider = cc.Provider
+		default:
+			return x, 0, fmt.Errorf("unknown confidential computing provider")
+		}
+	}
 	if t.Name != v.Namespace || !slices.Contains(t.Spec.AllowedProfiles, s.Profile) || p.Name != s.Profile {
 		return x, 0, fmt.Errorf("tenant does not allow profile")
 	}
@@ -110,7 +121,7 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 	delete(m, "gpu")
 	x.Domain.Resources = api.Resources{Requests: m, Limits: m.DeepCopy()}
 	if b.NodeSelector[qualifiedLabel] == "" {
-		return x, 0, fmt.Errorf("profile requires fp.ai/vm-qualified")
+		return x, 0, fmt.Errorf("profile requires fairport.ai/vm-qualified")
 	}
 	for k, value := range s.NodeSelector {
 		if old, ok := b.NodeSelector[k]; ok && old != value {
@@ -128,16 +139,21 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 	if size == "" {
 		size = b.Storage.RootDisk.Size
 	}
+	n, err := diskSize(size)
+	x.Storage = api.Storage{}
+	return x, n, err
+}
+
+func diskSize(size string) (int64, error) {
 	if size == "" {
 		size = "128Gi"
 	}
 	q, err := resource.ParseQuantity(size)
 	n, exact := q.AsInt64()
 	if err != nil || !exact || n%gib != 0 || n < 8*gib || n > 65536*gib {
-		return x, 0, fmt.Errorf("expected 8–65536 whole GiB")
+		return 0, fmt.Errorf("expected 8–65536 whole GiB")
 	}
-	x.Storage = api.Storage{}
-	return x, n / gib, nil
+	return n / gib, nil
 }
 
 func (p plan) hash(profile string) string {

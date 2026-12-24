@@ -28,12 +28,15 @@ type Reconciler struct {
 }
 type run struct {
 	*Reconciler
-	ctx      context.Context
-	v        *api.FairportVM
-	s        *api.FairportVMStatus
-	p        plan
-	internet bool
-	amd      bool
+	ctx         context.Context
+	v           *api.FairportVM
+	s           *api.FairportVMStatus
+	p           plan
+	diskGID     *int64
+	requestGiB  int64
+	gpuSelector string
+	internet    bool
+	amd         bool
 }
 
 var pending = errors.New("waiting for dependencies")
@@ -215,6 +218,8 @@ func (a *run) step() error {
 	if s.DiskID == "" && ptr.Deref(class.VolumeBindingMode, "") != storage.VolumeBindingWaitForFirstConsumer {
 		return fmt.Errorf("%s requires WaitForFirstConsumer for node-local storage", pool)
 	}
+	a.requestGiB = size
+	a.gpuSelector = p.Annotations["compute.fairport.ai/gpu-selector"]
 	s.Phase = "Scheduling"
 	if s.NodeName == "" {
 		return a.reserve()
@@ -222,6 +227,16 @@ func (a *run) step() error {
 	node := &core.Node{}
 	if err = a.Get(a.ctx, client.ObjectKey{Name: s.NodeName}, node); err != nil {
 		return err
+	}
+	if node.Labels[prepared] != "" && node.Labels[enrollment] != "true" && string(node.UID) == s.NodeUID && s.DiskID != "" {
+		if err := a.read(a.reservation(s.NodeName)); err != nil {
+			return err
+		}
+		if v.Spec.RunStrategy == "Halted" && (s.DiskStage == "Active" || s.DiskStage == "Closing" || s.DiskStage == "Locked") {
+			return a.storage()
+		}
+		s.Phase = "Draining"
+		return nil
 	}
 	ok, err := a.eligible(node)
 	if err != nil {
@@ -242,6 +257,9 @@ func (a *run) step() error {
 		}
 	} else if err = a.read(lock); err != nil {
 		return err
+	}
+	if a.p.LaunchProvider == "Auto" {
+		a.p.LaunchProvider = launchProvider(node)
 	}
 	a.internet = t.Spec.InternetAccess
 	a.amd = node.Labels["cpu-vendor.node.kubevirt.io/AMD"] == "true"

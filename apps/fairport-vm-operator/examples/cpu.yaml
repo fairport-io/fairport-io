@@ -3,14 +3,14 @@ kind: Namespace
 metadata:
   name: example-tenant
 ---
-apiVersion: compute.fp.ai/v1alpha1
+apiVersion: compute.fairport.ai/v1alpha1
 kind: VMTenant
 metadata:
   name: example-tenant
 spec:
   allowedProfiles: [cpu-small]
 ---
-apiVersion: compute.fp.ai/v1alpha1
+apiVersion: compute.fairport.ai/v1alpha1
 kind: VMProfile
 metadata:
   name: cpu-small
@@ -20,7 +20,7 @@ spec:
   template:
     spec:
       nodeSelector:
-        fp.ai/vm-qualified: cpu-small
+        fairport.ai/vm-qualified: cpu-small
         kubevirt.io/cpumanager: "true"
       domain:
         resources:

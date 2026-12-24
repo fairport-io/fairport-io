@@ -1,4 +1,4 @@
-apiVersion: compute.fp.ai/v1alpha1
+apiVersion: compute.fairport.ai/v1alpha1
 kind: FairportVM
 metadata:
   name: guest
@@ -9,6 +9,9 @@ spec:
       enabled: true
   profile: cpu-small
   runStrategy: Always
+  confidentialComputing:
+    enabled: false
+    provider: Auto
   reimageGeneration: 0
   nodeSelector: {}
   tolerations: []

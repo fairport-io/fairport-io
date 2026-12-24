@@ -15,7 +15,7 @@ prepare() { sh "$root/prepare.sh" "$@"; }
 if prepare invalid/label cpu; then exit 1; fi
 prepare small cpu
 grep -qx 'nonroot-devices: true' "$config"
-grep -q 'fp.ai/vm-qualified=small' "$config"
+grep -q 'fairport.ai/vm-qualified=small' "$config"
 if grep -q 'nvidia' "$config"; then exit 1; fi
 if prepare small nvidia; then exit 1; fi
 rm "$config"

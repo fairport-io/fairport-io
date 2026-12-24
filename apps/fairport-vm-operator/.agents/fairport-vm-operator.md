@@ -68,3 +68,45 @@ test upgrade defaults and record remaining host and image dependencies.
 App and both chart builds and tests, go vet and envtest passed. The lifecycle
 suite also passed with rendered enrollment resources. Worker fixtures use
 mock host tools. Fresh physical provisioning and reboot remain untested.
+
+## Agent Plan for opt-in worker preparation
+
+- [x] Limit preparation to approved idle workers and preserve existing installs.
+- [x] Verify discovery, GPU exclusions, VFIO, PCI registration, AppArmor and non-root disk access without changing the runtime.
+- [x] Test release artifacts and document physical qualification gaps.
+
+Offline worker and lifecycle tests cover enrollment and device ownership.
+A disposable containerd CRI test with ownership overrides off verified UID
+107 read/write and QCOW2 conversion using the block device group. Physical
+GPU rebinding, host AppArmor loading and a complete encrypted guest on a
+fresh worker still need hardware qualification.
+
+## Agent Plan for boolean enrollment
+
+- [x] Match profiles, available hardware and OpenEBS storage without per-node profile labels.
+- [x] Gate initial enrollment, withdrawal, GPU consumers and boot recovery with reservations.
+- [x] Verify disabled upgrades, mixed hardware, active workloads and failure paths.
+
+Simulated workers passed profile ambiguity, capacity, exclusion, reboot with
+an existing reservation, disk-helper ownership and withdrawal tests. Live
+reboot, GPU handoff and encrypted guest recovery remain unqualified.
+
+## Agent Plan for confidential CPU launches
+
+Add opt-in Auto, TDX and SEV-SNP to the guest API and generated CRD.
+Require a matching KubeVirt capability and launch configuration. Test
+selection, drift and unchanged default guests. Attestation is separate.
+
+Go unit tests, vet, envtest, app and chart builds and tests passed.
+Guest attestation and confidential accelerator operation remain unverified.
+
+## Agent Plan for administrative enrollment and API naming
+
+Remove the separate preparation setting. Require the protected node label
+and retain idle checks and the manual CPU-only discovery opt-out. Regenerate
+the compute.fairport.ai API, manifests and RBAC. Refuse Helm upgrades across
+API groups while the earlier API is served. Verify both render modes and
+the simulated encrypted lifecycle.
+
+Go tests, vet, envtest, all three build and test targets and the Helm
+legacy API refusal passed. Live API migration remains separate.

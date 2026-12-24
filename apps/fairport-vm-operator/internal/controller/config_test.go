@@ -18,7 +18,7 @@ func TestDefaults(t *testing.T) {
 	p.Spec.ImageURL = "https://example.org/image"
 	p.Spec.SHA256 = strings.Repeat("a", 64)
 	b := &p.Spec.Template.Spec
-	b.NodeSelector = map[string]string{"fp.ai/vm-qualified": "cpu"}
+	b.NodeSelector = map[string]string{"fairport.ai/vm-qualified": "cpu"}
 	b.Domain.Resources.Requests = core.ResourceList{"cpu": resource.MustParse("4"), "memory": resource.MustParse("8Gi")}
 	tenant := &api.VMTenant{}
 	tenant.Name = "customer"
@@ -36,7 +36,7 @@ func TestDefaults(t *testing.T) {
 	for _, change := range []func(*api.FairportVMSpec){
 		func(s *api.FairportVMSpec) { s.Profile = "foreign" },
 		func(s *api.FairportVMSpec) { s.Storage.RootDisk.Size = "1Gi" },
-		func(s *api.FairportVMSpec) { s.NodeSelector = map[string]string{"fp.ai/vm-qualified": "other"} },
+		func(s *api.FairportVMSpec) { s.NodeSelector = map[string]string{"fairport.ai/vm-qualified": "other"} },
 		func(s *api.FairportVMSpec) {
 			s.Domain.Resources.Limits = core.ResourceList{"cpu": resource.MustParse("4")}
 		},
@@ -84,7 +84,7 @@ func TestWholeNode(t *testing.T) {
 	profile.Spec.ImageURL = "https://example.org/image"
 	profile.Spec.SHA256 = strings.Repeat("a", 64)
 	profile.Spec.Accelerators = &api.Accelerators{GPUResource: "example.org/gpu", FabricResource: "example.org/fabric", FabricCount: 4}
-	profile.Spec.Template.Spec.NodeSelector = map[string]string{"fp.ai/vm-qualified": "tested"}
+	profile.Spec.Template.Spec.NodeSelector = map[string]string{"fairport.ai/vm-qualified": "tested"}
 	profile.Spec.Template.Spec.Domain.Resources.Requests = core.ResourceList{"cpu": resource.MustParse("240"), "memory": resource.MustParse("1920Gi"), "gpu": resource.MustParse("8")}
 	tenant := &api.VMTenant{}
 	tenant.Name = "test"
@@ -175,5 +175,62 @@ func TestWholeNode(t *testing.T) {
 	}
 	if a.policy(api.TenantSpec{InternetAccess: true}) == nil {
 		t.Fatal("no site exclusions")
+	}
+}
+
+func TestConfidentialLaunch(t *testing.T) {
+	v := &api.FairportVM{}
+	v.Name, v.Namespace, v.UID = "guest", "test", "id"
+	n := &core.Node{}
+	n.Name = "worker"
+	n.Labels = map[string]string{hostLabel: n.Name}
+	n.Status.Conditions = []core.NodeCondition{{Type: core.NodeReady, Status: core.ConditionTrue}}
+	a := run{v: v, s: &v.Status, Reconciler: &Reconciler{}, p: plan{TemplateSpec: api.TemplateSpec{NodeSelector: map[string]string{}}}}
+	a.s.NodeName = n.Name
+	if a.render(true).Spec.Template.Spec.Domain.LaunchSecurity != nil {
+		t.Fatal("default changed")
+	}
+	plain := a.p.hash("test")
+	a.p.LaunchProvider = "Auto"
+	if ok, _ := a.eligible(n); ok {
+		t.Fatal("missing hardware")
+	}
+	for label, provider := range map[string]string{kv.TDXLabel: "TDX", kv.SEVSNPLabel: "SEV-SNP"} {
+		n.Labels[label] = "true"
+		a.p.LaunchProvider = "Auto"
+		if ok, err := a.eligible(n); !ok || err != nil {
+			t.Fatal(provider, err)
+		}
+		a.p.LaunchProvider = launchProvider(n)
+		if a.p.LaunchProvider != provider || a.p.hash("test") == plain {
+			t.Fatal("provider not pinned")
+		}
+		vm := a.render(true)
+		d := vm.Spec.Template.Spec.Domain
+		if d.Firmware.Bootloader.EFI == nil || (d.LaunchSecurity.TDX != nil) != (provider == "TDX") || (d.LaunchSecurity.SNP != nil) != (provider == "SEV-SNP") {
+			t.Fatal(d.LaunchSecurity)
+		}
+		vm.Spec.Template.Spec.Domain.LaunchSecurity = nil
+		vm.Status.Ready = true
+		scheme := runtime.NewScheme()
+		if err := kv.AddToScheme(scheme); err != nil {
+			t.Fatal(err)
+		}
+		a.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(vm).Build()
+		a.ctx = context.Background()
+		if err := a.machine(true); err == nil || !strings.Contains(err.Error(), "launch security") {
+			t.Fatal(err)
+		}
+		delete(n.Labels, label)
+	}
+	n.Labels[kv.TDXLabel] = "true"
+	a.p.LaunchProvider = "SEV-SNP"
+	if ok, _ := a.eligible(n); ok {
+		t.Fatal("wrong hardware")
+	}
+	n.Labels[kv.SEVSNPLabel] = "true"
+	a.p.LaunchProvider = "Auto"
+	if ok, _ := a.eligible(n); ok {
+		t.Fatal("ambiguous hardware")
 	}
 }

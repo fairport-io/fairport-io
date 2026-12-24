@@ -31,7 +31,7 @@ func (a *run) pod(action string) core.PodTemplateSpec {
 		c.VolumeMounts = append(c.VolumeMounts, core.VolumeMount{Name: name, MountPath: path, ReadOnly: ro})
 	}
 	if action == "import" || action == "resize" {
-		c.SecurityContext = &core.SecurityContext{RunAsUser: ptr.To(int64(107)), RunAsNonRoot: ptr.To(true), AllowPrivilegeEscalation: ptr.To(false), Capabilities: &core.Capabilities{Drop: []core.Capability{"ALL"}}, SeccompProfile: &core.SeccompProfile{Type: core.SeccompProfileTypeRuntimeDefault}}
+		c.SecurityContext = &core.SecurityContext{RunAsUser: ptr.To(int64(107)), RunAsGroup: a.diskGID, RunAsNonRoot: ptr.To(true), AllowPrivilegeEscalation: ptr.To(false), Capabilities: &core.Capabilities{Drop: []core.Capability{"ALL"}}, SeccompProfile: &core.SeccompProfile{Type: core.SeccompProfileTypeRuntimeDefault}}
 		if action == "import" {
 			limits["memory"] = resource.MustParse("4Gi")
 			c.Command[2] = importScript
@@ -48,6 +48,10 @@ func (a *run) pod(action string) core.PodTemplateSpec {
 		}
 	}
 	spec := core.PodSpec{NodeSelector: map[string]string{hostLabel: a.s.NodeName}, Tolerations: a.p.Tolerations, AutomountServiceAccountToken: ptr.To(false), Volumes: volumes, RestartPolicy: core.RestartPolicyNever}
+	if a.Discovery && (action == "close" || action == "wipe") {
+		// Releasing a reservation must remain possible during recovery.
+		spec.Tolerations = append(spec.Tolerations, core.Toleration{Key: recoveryTaint, Operator: core.TolerationOpEqual, Value: "true", Effect: core.TaintEffectNoSchedule})
+	}
 	if action == "open" {
 		spec.RestartPolicy = core.RestartPolicyAlways
 		spec.TerminationGracePeriodSeconds = ptr.To(int64(3))
@@ -94,7 +98,7 @@ func (a *run) unlock() error {
 	}
 	d := a.opener()
 	pod := a.pod("open")
-	pod.Labels = map[string]string{"compute.fp.ai/disk": a.s.DiskID}
+	pod.Labels = map[string]string{"compute.fairport.ai/disk": a.s.DiskID}
 	d.Spec = apps.DeploymentSpec{Replicas: ptr.To(int32(1)), Selector: &m.LabelSelector{MatchLabels: pod.Labels}, Template: pod, Strategy: apps.DeploymentStrategy{Type: apps.RecreateDeploymentStrategyType}}
 	if err := a.ensure(d); err != nil {
 		return err

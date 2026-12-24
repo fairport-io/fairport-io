@@ -28,34 +28,116 @@ A successful pilot restart does not establish clean-install readiness.
   dm-crypt and cryptsetup, no swap, the approved `fp-virt` AppArmor profile
   and non-root block device access. Reserve the worker for this pilot.
   Dedicated placement requires static CPU Manager and
-  `kubevirt.io/cpumanager=true`. On RKE2 set `nonroot-devices: true` on VM
+  `kubevirt.io/cpumanager=true`. For the legacy pre-join path set `nonroot-devices: true` on RKE2
   workers before starting the agent. Verify the generated containerd config
   has `device_ownership_from_security_context = true`.
-  Helm never formats disks or labels nodes. The optional worker installer sets registration labels before first join.
+  The [opt-in worker Job](#prepare-a-joined-worker) leaves RKE2 unchanged. Both paths require a pre-existing volume group.
 - Verify the approved HTTPS image URL and SHA-256. Allow the importer to fetch
   the image. Use a trusted image reference available in the operator and tenant
   namespaces. The release image must exist before enabling this chart.
 
-Before enabling GPU topology or domain hooks on an upgrade to 0.3, update
-the VMProfile CRD from `crds/compute.fp.ai_vmprofiles.yaml` and upgrade the
-operator chart. Check for the new fields with `kubectl explain vmprofile.spec.accelerators`.
-Only grant the operator access to trusted tenant namespaces.
+## API migration
+
+This release uses `compute.fairport.ai/v1alpha1`. Kubernetes assigns new UIDs
+when moving between API groups. Helm refuses to enable this controller while
+the previous API is served. Keep the previous controller and its RBAC active
+until all guests and encrypted disks have been migrated or retired. Reapplying
+a guest manifest creates a different VM. Never delete CRDs or strip finalizers
+to bypass the guard. Preserve the original keys and verify restored data first.
+Reconcile old PCI resource names and pool labels before enrolling workers.
+
+## Prepare a joined worker
+
+Use this on a dedicated, drained Ubuntu worker with AppArmor ABI 4, KVM,
+swap disabled, a dedicated thick `fp_vm` VG, LVM2, kmod, procps, psmisc
+and a working IOMMU. Require NodeRestriction admission and restrict node
+edits and VMProfiles to administrators. Create the approved VMProfiles first.
+Keep `fairport.ai/vm-qualified` in each profile's node selector. The controller
+sets this pool label on the node after preparation. No operator enrollment
+labels should be set by the kubelet.
+
+```yaml
+fairport-vm-operator:
+  enabled: true
+```
+
+With discovery enabled (the default), only the protected VM host label
+authorizes preparation. The manager can list pods and profiles, read OpenEBS LVMNodes,
+verify disk helper ReplicaSets, patch nodes and patch KubeVirt in its namespace. Review the cluster-wide
+PCI allowlist impact first. Do not run another binder or a GitOps writer
+that resets the same array. Keep the node cordoned throughout preparation.
+
+```sh
+kubectl cordon "$WORKER"
+# Drain workloads and stop any host GPU consumers before enrollment.
+kubectl label node "$WORKER" fairport.ai.node-restriction.kubernetes.io/vm-host=true
+kubectl get fpvmhost "$WORKER" -w
+# Only after the reason is Prepared, review the devices and uncordon.
+kubectl uncordon "$WORKER"
+kubectl wait --for=jsonpath='{.status.ready}'=true "fpvmhost/$WORKER" --timeout=3m
+```
+
+Only the exact value `"true"` enrolls a worker. Leave `fairport.io/vm=true`
+for the legacy binder on separate workers. Using both prevents preparation.
+
+The operator checks selectors, required affinity, taints, CPU and memory,
+dedicated CPU policy, GPU and fabric counts, isolation and PCI mappings.
+It reads `fp_vm` capacity from the worker's LVMNode in `openebs`, including
+1 GiB for encryption. Equivalent profiles can share a pool. Conflicting
+pools or mappings yield `AmbiguousProfiles`. No match yields
+`NoCompatibleProfile`. On first registration, a resource name alone
+cannot identify a model. To distinguish same-count models before a mapping
+exists, set the VMProfile annotation `compute.fairport.ai/gpu-selector` to the
+GPU selector from the inventory or use a stable hardware node selector.
+
+The scanner remains read-only. The manager checks reservations and pods,
+applies GPU Operator and DRA exclusions on accelerator workers, then starts
+one privileged Job with host root mounted and no service account token.
+It checks the boot ID, installs the packaged AppArmor profile, refuses
+conflicting files, checks for busy devices and rechecks PCI topology before
+binding by address. Only unbound devices, existing VFIO, NVIDIA GPUs and
+VPD-identified management bridges on mlx5_core without a netdev qualify.
+Shared IOMMU groups, unknown VFIO functions and unsupported drivers block
+preparation. Never share a PCI selector with unrelated VFIO devices in
+the cluster. KubeVirt permissions are cluster-wide even though VFIO binding
+is local. The manager appends missing mappings, rejects conflicts and waits
+for exact allocatable counts before setting the pool label.
+
+Import and resize run as UID 107 with the worker's disk group, no capabilities
+and just the assigned block device. This requires group read/write access
+on both LV and decrypted device and a runtime that preserves it. Verify a
+disposable guest before admitting customers. No runtime files are modified.
+
+### Reboots and withdrawal
+
+After a reboot, the operator compares the hardware with the prior enrollment
+and checks any reservation against the VM UID, node UID and profile. It uses
+a temporary NoSchedule taint on an uncordoned worker while restoring the
+same configuration. It leaves an administrator's cordon intact. It waits for
+competing GPU DaemonSets and blocks on active workloads. Host processes get
+two minutes to release devices. A failed Job can leave partial changes.
+Inspect the Job and host before deleting the failed Job to retry.
+
+```sh
+kubectl label node "$WORKER" fairport.ai.node-restriction.kubernetes.io/vm-host-
+```
+
+Removal or `"false"` prevents new placements. Existing guests stay in place
+and can be stopped or deleted. Release their reservations through the normal
+VM lifecycle to finish withdrawal. The operator removes its qualification
+labels and leaves VFIO, GPU exclusions, AppArmor and shared PCI mappings in
+place. Restore host drivers in a separate maintenance window. Retire managed
+workers before disabling discovery. The operator never drains, uncordons
+or reboots a node.
 
 ## Inspect a worker
 
-Discovery is enabled with the operator. On an upgrade from 0.1, install the new
-inventory CRD first. Helm skips new files under `crds/` on upgrade.
-
-```sh
-kubectl apply --server-side -f charts/fairport-vm-operator/crds/compute.fp.ai_fairportvmhosts.yaml
-```
-
-Existing `fp.ai/vm-qualified` workers need no discovery label. To inspect
+Existing `fairport.ai/vm-qualified` workers need no discovery label. To inspect
 another worker without reserving it or changing its drivers, run these commands
 after installing the chart.
 
 ```sh
-kubectl label node "${WORKER:?set the Kubernetes node name}" compute.fp.ai/discovery=true
+kubectl label node "${WORKER:?set the Kubernetes node name}" compute.fairport.ai/discovery=true
 kubectl get fpvmhost -w
 kubectl get fpvmhost "$WORKER" -o yaml
 ```
@@ -67,12 +149,12 @@ node. The scanner never binds a driver, edits KubeVirt or grants tenant access.
 The separate KubeVirt chart's `fairport.io/vm` label can bind devices, so
 do not use it for inspection.
 
-After validating the worker, set `fp.ai/vm-qualified` to the value selected
+After validating the worker, set `fairport.ai/vm-qualified` to the value selected
 by its approved VMProfile. This is the scheduling boundary for dedicated VMs.
-Remove the optional inspection label with `kubectl label node "$WORKER" compute.fp.ai/discovery-`.
+Remove the optional inspection label with `kubectl label node "$WORKER" compute.fairport.ai/discovery-`.
 For CPU-only environments that disallow UID 0 containers, set
-`fairport-vm-operator.discovery.enabled=false`. This removes discovery and
-its additional GPU placement checks.
+`fairport-vm-operator.discovery.enabled=false`. This disables automated preparation and
+GPU discovery. Use only manually qualified CPU workers in that mode.
 
 ## Install a disposable CPU guest
 

@@ -95,7 +95,7 @@ func TestLifecycle(t *testing.T) {
 	}
 	ns := "example-tenant"
 	must(c.Create(ctx, &core.Secret{ObjectMeta: m.ObjectMeta{Name: "userdata-default", Namespace: ns}, Immutable: ptr.To(true), Data: map[string][]byte{"userdata": []byte("#cloud-config")}}))
-	n := &core.Node{ObjectMeta: m.ObjectMeta{Name: "worker", Labels: map[string]string{hostLabel: "worker", "fp.ai/vm-qualified": "cpu-small", "kubevirt.io/cpumanager": "true"}}}
+	n := &core.Node{ObjectMeta: m.ObjectMeta{Name: "worker", Labels: map[string]string{hostLabel: "worker", "fairport.ai/vm-qualified": "cpu-small", "kubevirt.io/cpumanager": "true"}}}
 	must(c.Create(ctx, n))
 	n.Status = core.NodeStatus{Allocatable: core.ResourceList{"cpu": resource.MustParse("32"), "memory": resource.MustParse("64Gi")}, Conditions: []core.NodeCondition{{Type: core.NodeReady, Status: core.ConditionTrue}}}
 	must(c.Status().Update(ctx, n))
