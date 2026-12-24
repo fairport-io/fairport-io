@@ -47,8 +47,12 @@ In the platform chart, place that file's contents under
 `values.fairport-vm-operator` alongside the release-level `enabled: true`.
 Keep the operator disabled globally unless deploying it.
 
-- `createStorageClass` defaults to false to preserve external ownership.
-  Enable it only for a fresh `fp-vm-lvm` class. Keep it enabled while in use.
+- `createStorageClass` defaults to true. Helm creates a missing `fp-vm-lvm`,
+  keeps managing its own class and reuses a compatible external class without
+  claiming it. Incompatible settings fail the release. Helm needs permission
+  to read StorageClasses. Offline rendering cannot see external classes.
+  Set this to false before installation for externally managed manifests.
+  Switching it off after Helm creates the class can delete the class.
 - `profiles` maps approved names to VMProfile specs. `tenants` maps existing,
   isolated namespaces to VMTenant specs and creates one operator RoleBinding
   per namespace. No namespace creation, user credentials or customer VM

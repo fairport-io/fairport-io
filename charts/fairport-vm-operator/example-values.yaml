@@ -1,7 +1,6 @@
 # Standalone chart, new cluster, pre-created namespace and qualified CPU worker.
 fairport-vm-operator:
   enabled: true
-  createStorageClass: true
   tenants:
     example-tenant:
       allowedProfiles: [cpu-small]

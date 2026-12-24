@@ -88,3 +88,13 @@ the simulated encrypted lifecycle.
 
 Go tests, vet, envtest, all three build and test targets and the Helm
 legacy API refusal passed. Live API migration remains separate.
+
+## Agent Plan for StorageClass ownership
+
+Default to creating the VM class with the operator. Keep rendering a
+class owned by this release, reuse compatible external classes and fail
+on incompatible settings. Exercise repeat upgrades and explicit opt-out.
+
+Packaged tests and real Helm operations against a disposable Kubernetes
+API passed. Two upgrades retained the class UID. External classes were
+unchanged and a mismatched volume group was rejected.

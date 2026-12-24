@@ -2,8 +2,8 @@ fairport-vm-operator:
   enabled: false
   image: ghcr.io/fairport-io/apps/fairport-vm-operator:0.4.0
   imagePullPolicy: IfNotPresent
-  # Enable for a new cluster. Leave false for an existing fp-vm-lvm class.
-  createStorageClass: false
+  # Create fp-vm-lvm if missing or reuse a compatible external class.
+  createStorageClass: true
   # VMProfile specs keyed by name and VMTenant specs keyed by existing namespace.
   profiles: {}
   tenants: {}
