@@ -13,7 +13,7 @@ fairport-vm-operator:
       template:
         spec:
           nodeSelector:
-            fp.ai/vm-qualified: cpu-small
+            fairport.ai/vm-qualified: cpu-small
           domain:
             resources:
               requests:

@@ -136,7 +136,7 @@ func TestWorkerPreparation(t *testing.T) {
 	check("")
 	h := &api.FairportVMHost{ObjectMeta: m.ObjectMeta{Name: n.Name, OwnerReferences: []m.OwnerReference{*m.NewControllerRef(n, core.SchemeGroupVersion.WithKind("Node"))}}, Status: assess(n, inv, pci, time.Now())}
 	must(c.Create(ctx, h))
-	a := run{Reconciler: &Reconciler{Client: c, Discovery: true, Preparation: true}, ctx: ctx, p: plan{GPUs: 1, Accelerators: p.Spec.Accelerators, TemplateSpec: *p.Spec.Template.Spec.DeepCopy()}, s: &api.FairportVMStatus{}, v: &api.FairportVM{}}
+	a := run{Reconciler: &Reconciler{Client: c, Discovery: true}, ctx: ctx, p: plan{GPUs: 1, Accelerators: p.Spec.Accelerators, TemplateSpec: *p.Spec.Template.Spec.DeepCopy()}, s: &api.FairportVMStatus{}, v: &api.FairportVM{}}
 	delete(a.p.Domain.Resources.Requests, "gpu")
 	if ok, err := a.eligible(n); err != nil || !ok {
 		t.Fatal("not eligible", err)
@@ -182,7 +182,7 @@ func TestWorkerPreparation(t *testing.T) {
 	}
 	deployment := &apps.Deployment{ObjectMeta: m.ObjectMeta{Name: "fp-disk", Namespace: r.Namespace, UID: "deploy", Labels: map[string]string{owner: string(v.UID)}}}
 	rs := &apps.ReplicaSet{ObjectMeta: m.ObjectMeta{Name: "disk-rs", Namespace: r.Namespace, UID: "rs", OwnerReferences: []m.OwnerReference{*m.NewControllerRef(deployment, apps.SchemeGroupVersion.WithKind("Deployment"))}}}
-	opener := &core.Pod{ObjectMeta: m.ObjectMeta{Name: "opener", Namespace: r.Namespace, Labels: map[string]string{"compute.fp.ai/disk": v.Status.DiskID}, OwnerReferences: []m.OwnerReference{*m.NewControllerRef(rs, apps.SchemeGroupVersion.WithKind("ReplicaSet"))}}, Spec: core.PodSpec{NodeName: n.Name}}
+	opener := &core.Pod{ObjectMeta: m.ObjectMeta{Name: "opener", Namespace: r.Namespace, Labels: map[string]string{"compute.fairport.ai/disk": v.Status.DiskID}, OwnerReferences: []m.OwnerReference{*m.NewControllerRef(rs, apps.SchemeGroupVersion.WithKind("ReplicaSet"))}}, Spec: core.PodSpec{NodeName: n.Name}}
 	must(c.Create(ctx, opener))
 	check("DrainRequired")
 	must(c.Create(ctx, deployment))
@@ -230,7 +230,7 @@ func TestWorkerPreparation(t *testing.T) {
 	if _, _, reason := selectPool(n, []api.VMProfile{*p}, devices, pci, 128, nil); reason != "NoCompatibleProfile" {
 		t.Fatal(reason)
 	}
-	duplicate.Annotations = map[string]string{"compute.fp.ai/gpu-selector": "CAFE:1111"}
+	duplicate.Annotations = map[string]string{"compute.fairport.ai/gpu-selector": "CAFE:1111"}
 	if name, _, reason := selectPool(n, []api.VMProfile{*duplicate, *p}, devices, pci, 200, nil); reason != "" || name != "pool" {
 		t.Fatal(name, reason)
 	}

@@ -1,5 +1,5 @@
 // +kubebuilder:object:generate=true
-// +groupName=compute.fp.ai
+// +groupName=compute.fairport.ai
 package v1alpha1
 
 import (
@@ -9,7 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-var GroupVersion = schema.GroupVersion{Group: "compute.fp.ai", Version: "v1alpha1"}
+var GroupVersion = schema.GroupVersion{Group: "compute.fairport.ai", Version: "v1alpha1"}
 
 func AddToScheme(s *runtime.Scheme) {
 	s.AddKnownTypes(GroupVersion, &FairportVM{}, &FairportVMList{}, &VMProfile{}, &VMProfileList{}, &VMTenant{}, &VMTenantList{}, &FairportVMHost{}, &FairportVMHostList{})

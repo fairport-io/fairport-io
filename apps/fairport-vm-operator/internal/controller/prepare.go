@@ -121,7 +121,7 @@ func (r *HostReconciler) idle(ctx context.Context, n *core.Node, reserved *api.F
 			continue
 		}
 		parent := m.GetControllerOf(p)
-		if reserved != nil && reserved.Status.DiskID != "" && p.Namespace == r.Namespace && p.Labels["compute.fp.ai/disk"] == reserved.Status.DiskID && parent != nil && parent.Kind == "ReplicaSet" {
+		if reserved != nil && reserved.Status.DiskID != "" && p.Namespace == r.Namespace && p.Labels["compute.fairport.ai/disk"] == reserved.Status.DiskID && parent != nil && parent.Kind == "ReplicaSet" {
 			rs := &apps.ReplicaSet{}
 			if err := r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: parent.Name}, rs); err != nil {
 				return err

@@ -29,7 +29,7 @@ The API accepts the following fields in `spec`.
 | storage.rootDisk.size | Inherit profile or 128Gi. Whole GiB from 8 to 65536, one extra GiB for LUKS2 |
 
 The scheduler reserves an available Ready node matching the profile's
-`fp.ai/vm-qualified` selector. The hostname label must equal its Kubernetes name.
+`fairport.ai/vm-qualified` selector. The hostname label must equal its Kubernetes name.
 Required node affinity and taints are checked during selection. Kubernetes evaluates
 pod affinity and available capacity when scheduling. Prefer explicit hostname selection
 for a canary. A reservation survives a stop. A replacement node UID blocks reuse.

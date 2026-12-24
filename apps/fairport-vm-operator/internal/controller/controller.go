@@ -23,8 +23,8 @@ import (
 
 type Reconciler struct {
 	client.Client
-	Namespace, Image       string
-	Discovery, Preparation bool
+	Namespace, Image string
+	Discovery        bool
 }
 type run struct {
 	*Reconciler
@@ -219,7 +219,7 @@ func (a *run) step() error {
 		return fmt.Errorf("%s requires WaitForFirstConsumer for node-local storage", pool)
 	}
 	a.requestGiB = size
-	a.gpuSelector = p.Annotations["compute.fp.ai/gpu-selector"]
+	a.gpuSelector = p.Annotations["compute.fairport.ai/gpu-selector"]
 	s.Phase = "Scheduling"
 	if s.NodeName == "" {
 		return a.reserve()

@@ -17,7 +17,7 @@ RUN helm template check ./fairport-vm-operator-*.tgz --include-crds --namespace 
     grep -q 'automountServiceAccountToken: false' /tmp/packaged && \
     grep -q '^kind: Deployment$' /tmp/packaged && \
     ! grep -q 'SECRET_ENCRYPTION_VERIFIED' /tmp/packaged
-RUN helm template check . --set fairport-vm-operator.enabled=true --set fairport-vm-operator.discovery.enabled=false > /tmp/off && ! grep -Eq 'DaemonSet|pods/log|DISCOVERY_DAEMONSET' /tmp/off
+RUN helm template check . --set fairport-vm-operator.enabled=true --set fairport-vm-operator.discovery.enabled=false > /tmp/off && ! grep -Eq 'DaemonSet|pods/log|DISCOVERY_DAEMONSET|WORKER_APPARMOR|lvmnodes|replicasets|verbs: \[patch\]' /tmp/off
 RUN helm template check ./fairport-vm-operator-*.tgz --set fairport-vm-operator.enabled=true \
       --show-only templates/deployment.yaml > /tmp/controller && \
     grep -q 'preferredDuringSchedulingIgnoredDuringExecution:' /tmp/controller && \
@@ -36,10 +36,11 @@ RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
       if helm template check "$chart" -n ops --set fairport-vm-operator.enabled=true --set "fairport-vm-operator.tenants.$ns.allowedProfiles[0]=small" >/dev/null 2>&1; then exit 1; fi; \
     done
 RUN sh test-worker.sh
-RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
-    if grep -Eq 'WORKER_APPARMOR|node-restriction|lvmnodes|replicasets|verbs: \[patch\]|verbs: \[list, patch\]' /tmp/packaged; then exit 1; fi; \
-    helm template check "$chart" -n ops --set fairport-vm-operator.enabled=true,fairport-vm-operator.workerPreparation.enabled=true >/tmp/prep; \
-    grep -q 'WORKER_APPARMOR' /tmp/prep; grep -q 'profile fp-virt' /tmp/prep; \
-    grep -Fq 'fairport.ai.node-restriction.kubernetes.io/vm-host, operator: In, values: ["true"]' /tmp/prep; \
-    grep -Fq 'resources: [lvmnodes]' /tmp/prep; grep -Fq 'resources: [replicasets]' /tmp/prep; grep -Fq 'verbs: [list, patch]' /tmp/prep; \
-    if helm template check "$chart" --set fairport-vm-operator.enabled=true,fairport-vm-operator.workerPreparation.enabled=true,fairport-vm-operator.discovery.enabled=false >/dev/null 2>&1; then exit 1; fi
+RUN set -eu; \
+    grep -q 'WORKER_APPARMOR' /tmp/packaged; grep -q 'profile fp-virt' /tmp/packaged; \
+    grep -Fq 'fairport.ai.node-restriction.kubernetes.io/vm-host, operator: In, values: ["true"]' /tmp/packaged; \
+    grep -Fq 'resources: [lvmnodes]' /tmp/packaged; grep -Fq 'resources: [replicasets]' /tmp/packaged; \
+    grep -Fq 'verbs: [list, patch]' /tmp/packaged; \
+    test "$(grep -c 'group: compute.fairport.ai$' /tmp/packaged)" = 4; \
+    if helm template check . --set fairport-vm-operator.enabled=true --api-versions compute.fp.ai/v1alpha1 >/tmp/legacy 2>&1; then exit 1; fi; \
+    grep -q 'Legacy VM API detected' /tmp/legacy

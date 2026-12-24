@@ -18,7 +18,7 @@ func TestDefaults(t *testing.T) {
 	p.Spec.ImageURL = "https://example.org/image"
 	p.Spec.SHA256 = strings.Repeat("a", 64)
 	b := &p.Spec.Template.Spec
-	b.NodeSelector = map[string]string{"fp.ai/vm-qualified": "cpu"}
+	b.NodeSelector = map[string]string{"fairport.ai/vm-qualified": "cpu"}
 	b.Domain.Resources.Requests = core.ResourceList{"cpu": resource.MustParse("4"), "memory": resource.MustParse("8Gi")}
 	tenant := &api.VMTenant{}
 	tenant.Name = "customer"
@@ -36,7 +36,7 @@ func TestDefaults(t *testing.T) {
 	for _, change := range []func(*api.FairportVMSpec){
 		func(s *api.FairportVMSpec) { s.Profile = "foreign" },
 		func(s *api.FairportVMSpec) { s.Storage.RootDisk.Size = "1Gi" },
-		func(s *api.FairportVMSpec) { s.NodeSelector = map[string]string{"fp.ai/vm-qualified": "other"} },
+		func(s *api.FairportVMSpec) { s.NodeSelector = map[string]string{"fairport.ai/vm-qualified": "other"} },
 		func(s *api.FairportVMSpec) {
 			s.Domain.Resources.Limits = core.ResourceList{"cpu": resource.MustParse("4")}
 		},
@@ -84,7 +84,7 @@ func TestWholeNode(t *testing.T) {
 	profile.Spec.ImageURL = "https://example.org/image"
 	profile.Spec.SHA256 = strings.Repeat("a", 64)
 	profile.Spec.Accelerators = &api.Accelerators{GPUResource: "example.org/gpu", FabricResource: "example.org/fabric", FabricCount: 4}
-	profile.Spec.Template.Spec.NodeSelector = map[string]string{"fp.ai/vm-qualified": "tested"}
+	profile.Spec.Template.Spec.NodeSelector = map[string]string{"fairport.ai/vm-qualified": "tested"}
 	profile.Spec.Template.Spec.Domain.Resources.Requests = core.ResourceList{"cpu": resource.MustParse("240"), "memory": resource.MustParse("1920Gi"), "gpu": resource.MustParse("8")}
 	tenant := &api.VMTenant{}
 	tenant.Name = "test"

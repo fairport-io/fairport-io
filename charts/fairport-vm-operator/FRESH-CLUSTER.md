@@ -21,7 +21,7 @@ archive. The installer never runs from the controller or a tenant pod.
 sh worker/prepare.sh cpu-small cpu
 ```
 
-The first argument registers the approved `fp.ai/vm-qualified` pool at initial
+The first argument registers the approved `fairport.ai/vm-qualified` pool at initial
 join. Passing it authorizes scheduling. Use separate CPU and GPU pools. The
 second argument determines first-registration labels.
 

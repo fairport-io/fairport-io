@@ -20,7 +20,7 @@ trap 'rm -f "$tmp"' EXIT
 {
   echo 'nonroot-devices: true'
   echo 'node-label+:'
-  echo "  - fp.ai/vm-qualified=$1"
+  echo "  - fairport.ai/vm-qualified=$1"
   if [ "$2" != cpu ]; then
     for component in operands driver dcgm-dra dcgm-exporter-dra dra-driver dra-validator; do
       echo "  - nvidia.com/gpu.deploy.$component=false"

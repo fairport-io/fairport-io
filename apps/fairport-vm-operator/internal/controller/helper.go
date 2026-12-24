@@ -48,7 +48,7 @@ func (a *run) pod(action string) core.PodTemplateSpec {
 		}
 	}
 	spec := core.PodSpec{NodeSelector: map[string]string{hostLabel: a.s.NodeName}, Tolerations: a.p.Tolerations, AutomountServiceAccountToken: ptr.To(false), Volumes: volumes, RestartPolicy: core.RestartPolicyNever}
-	if a.Preparation && (action == "close" || action == "wipe") {
+	if a.Discovery && (action == "close" || action == "wipe") {
 		// Releasing a reservation must remain possible during recovery.
 		spec.Tolerations = append(spec.Tolerations, core.Toleration{Key: recoveryTaint, Operator: core.TolerationOpEqual, Value: "true", Effect: core.TaintEffectNoSchedule})
 	}
@@ -98,7 +98,7 @@ func (a *run) unlock() error {
 	}
 	d := a.opener()
 	pod := a.pod("open")
-	pod.Labels = map[string]string{"compute.fp.ai/disk": a.s.DiskID}
+	pod.Labels = map[string]string{"compute.fairport.ai/disk": a.s.DiskID}
 	d.Spec = apps.DeploymentSpec{Replicas: ptr.To(int32(1)), Selector: &m.LabelSelector{MatchLabels: pod.Labels}, Template: pod, Strategy: apps.DeploymentStrategy{Type: apps.RecreateDeploymentStrategyType}}
 	if err := a.ensure(d); err != nil {
 		return err

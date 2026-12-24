@@ -88,7 +88,7 @@ func selectPool(n *core.Node, profiles []api.VMProfile, devices []discovery.Devi
 			continue
 		}
 		// Optional exact identity for a new model with no KubeVirt mapping yet.
-		selector := profile.Annotations["compute.fp.ai/gpu-selector"]
+		selector := profile.Annotations["compute.fairport.ai/gpu-selector"]
 		if selector != "" && !slices.ContainsFunc(devices, func(d discovery.Device) bool { return d.Role == "gpu" && strings.EqualFold(selector, d.Selector) }) {
 			continue
 		}

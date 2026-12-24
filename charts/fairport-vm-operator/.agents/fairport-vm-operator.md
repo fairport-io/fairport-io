@@ -77,3 +77,14 @@ selection, drift and unchanged default guests. Attestation is separate.
 
 Go unit tests, vet, envtest, app and chart builds and tests passed.
 Guest attestation and confidential accelerator operation remain unverified.
+
+## Agent Plan for administrative enrollment and API naming
+
+Remove the separate preparation setting. Require the protected node label
+and retain idle checks and the manual CPU-only discovery opt-out. Regenerate
+the compute.fairport.ai API, manifests and RBAC. Refuse Helm upgrades across
+API groups while the earlier API is served. Verify both render modes and
+the simulated encrypted lifecycle.
+
+Go tests, vet, envtest, all three build and test targets and the Helm
+legacy API refusal passed. Live API migration remains separate.

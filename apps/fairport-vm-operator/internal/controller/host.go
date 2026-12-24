@@ -21,8 +21,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const qualifiedLabel = "fp.ai/vm-qualified"
-const discoverLabel = "compute.fp.ai/discovery"
+const qualifiedLabel = "fairport.ai/vm-qualified"
+const discoverLabel = "compute.fairport.ai/discovery"
 const expiry = 90 * time.Second
 
 type HostReconciler struct {
@@ -41,8 +41,8 @@ func (r *HostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err != nil && !kerr.IsNotFound(err) {
 		return ctrl.Result{}, err
 	}
-	managed := r.AppArmor != "" && n.Labels[enrollment] == "true"
-	if r.AppArmor != "" && !managed && err == nil && m.IsControlledBy(h, n) && n.DeletionTimestamp == nil && (n.Labels[prepared] != "" || h.Status.Reason == "PreparingWorker" || h.Status.Reason == "RegisteringDevices" || h.Status.Reason == "WaitingForDeviceCapacity") {
+	managed := n.Labels[enrollment] == "true"
+	if !managed && err == nil && m.IsControlledBy(h, n) && n.DeletionTimestamp == nil && (n.Labels[prepared] != "" || h.Status.Reason == "PreparingWorker" || h.Status.Reason == "RegisteringDevices" || h.Status.Reason == "WaitingForDeviceCapacity") {
 		reason, withdrawErr := r.withdraw(ctx, n)
 		h.Status.Ready = false
 		h.Status.Reason = reason
@@ -218,7 +218,7 @@ func (a *run) eligible(n *core.Node) (bool, error) {
 	hw := a.p.Accelerators
 	_, hasLabel := n.Labels[enrollment]
 	managed := hasLabel || n.Labels[prepared] != ""
-	if managed && (!a.Preparation || n.Labels[enrollment] != "true" || n.Labels["fairport.io/vm"] == "true" || n.Labels[prepared] != preparationID(n)) {
+	if managed && (!a.Discovery || n.Labels[enrollment] != "true" || n.Labels["fairport.io/vm"] == "true" || n.Labels[prepared] != preparationID(n)) {
 		return false, nil
 	}
 	if !managed && (hw == nil || !a.Discovery) {

@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.19.0
-  name: vmtenants.compute.fp.ai
+  name: vmtenants.compute.fairport.ai
 spec:
-  group: compute.fp.ai
+  group: compute.fairport.ai
   names:
     kind: VMTenant
     listKind: VMTenantList

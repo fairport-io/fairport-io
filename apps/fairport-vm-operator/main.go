@@ -35,14 +35,17 @@ func main() {
 		panic("require POD_NAMESPACE and HELPER_IMAGE")
 	}
 	cfg := ctrl.GetConfigOrDie()
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: s, Metrics: metrics.Options{BindAddress: "0"}, LeaderElection: true, LeaderElectionID: "fairport-vm-operator.compute.fp.ai", LeaderElectionNamespace: ns})
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: s, Metrics: metrics.Options{BindAddress: "0"}, LeaderElection: true, LeaderElectionID: "fairport-vm-operator.compute.fairport.ai", LeaderElectionNamespace: ns})
 	must(err)
 	// Direct reads avoid caching Secrets and observing stale deletion or volume state.
 	c, err := client.New(cfg, client.Options{Scheme: s})
 	must(err)
-	profile := os.Getenv("WORKER_APPARMOR")
-	r := &controller.Reconciler{Client: c, Namespace: ns, Image: image, Preparation: profile != ""}
+	r := &controller.Reconciler{Client: c, Namespace: ns, Image: image}
 	if ds := os.Getenv("DISCOVERY_DAEMONSET"); ds != "" {
+		profile := os.Getenv("WORKER_APPARMOR")
+		if profile == "" {
+			panic("discovery requires WORKER_APPARMOR")
+		}
 		r.Discovery = true
 		k, err := coreclient.NewForConfig(cfg)
 		must(err)

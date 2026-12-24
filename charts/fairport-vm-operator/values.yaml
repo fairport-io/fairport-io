@@ -30,9 +30,6 @@ fairport-vm-operator:
             matchExpressions:
               - key: node-role.kubernetes.io/control-plane
                 operator: Exists
-  # Privileged one-shot Jobs on explicitly enrolled, drained workers only.
-  workerPreparation:
-    enabled: false
   discovery:
     enabled: true
     resources:

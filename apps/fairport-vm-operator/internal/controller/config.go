@@ -17,8 +17,8 @@ import (
 
 const gib = 1 << 30
 const hostLabel = "kubernetes.io/hostname"
-const owner = "compute.fp.ai/owner"
-const finalizer = "compute.fp.ai/storage"
+const owner = "compute.fairport.ai/owner"
+const finalizer = "compute.fairport.ai/storage"
 const pool = "fp-vm-lvm"
 
 type plan struct {
@@ -121,7 +121,7 @@ func resolve(v *api.FairportVM, p *api.VMProfile, t *api.VMTenant) (plan, int64,
 	delete(m, "gpu")
 	x.Domain.Resources = api.Resources{Requests: m, Limits: m.DeepCopy()}
 	if b.NodeSelector[qualifiedLabel] == "" {
-		return x, 0, fmt.Errorf("profile requires fp.ai/vm-qualified")
+		return x, 0, fmt.Errorf("profile requires fairport.ai/vm-qualified")
 	}
 	for k, value := range s.NodeSelector {
 		if old, ok := b.NodeSelector[k]; ok && old != value {

@@ -16,7 +16,7 @@ reclaimPolicy: Delete
 {{- end }}
 {{- range $name, $spec := $op.profiles }}
 ---
-apiVersion: compute.fp.ai/v1alpha1
+apiVersion: compute.fairport.ai/v1alpha1
 kind: VMProfile
 metadata:
   name: {{ $name | quote }}
@@ -27,7 +27,7 @@ spec: {{ toYaml $spec | nindent 2 }}
 {{- fail (printf "Invalid or reserved VM tenant namespace %q" $ns) }}
 {{- end }}
 ---
-apiVersion: compute.fp.ai/v1alpha1
+apiVersion: compute.fairport.ai/v1alpha1
 kind: VMTenant
 metadata:
   name: {{ $ns | quote }}

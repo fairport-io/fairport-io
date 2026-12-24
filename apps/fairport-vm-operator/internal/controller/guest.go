@@ -20,7 +20,7 @@ import (
 
 // One policy per tenant, shared across VM lifetimes. Deny external traffic by default.
 func (a *run) policy(tenant api.TenantSpec) error {
-	peer := map[string]any{"matchLabels": map[string]any{"compute.fp.ai/guest": "true"}}
+	peer := map[string]any{"matchLabels": map[string]any{"compute.fairport.ai/guest": "true"}}
 	spec := map[string]any{"endpointSelector": peer, "ingress": []any{map[string]any{"fromEndpoints": []any{peer}}}, "egress": []any{map[string]any{"toEndpoints": []any{peer}}}}
 	if tenant.InternetAccess {
 		if len(tenant.ExcludedCIDRs) == 0 {
@@ -98,7 +98,7 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 	mac := net.HardwareAddr(append([]byte{2}, sum[:5]...)).String()
 	res := a.p.Domain.Resources
 	vm.Spec = kv.VirtualMachineSpec{RunStrategy: &strategy, Template: &kv.VirtualMachineInstanceTemplateSpec{
-		ObjectMeta: m.ObjectMeta{Labels: map[string]string{"compute.fp.ai/guest": "true", owner: string(a.v.UID)}, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/compute": "localhost/fp-virt"}},
+		ObjectMeta: m.ObjectMeta{Labels: map[string]string{"compute.fairport.ai/guest": "true", owner: string(a.v.UID)}, Annotations: map[string]string{"container.apparmor.security.beta.kubernetes.io/compute": "localhost/fp-virt"}},
 		Spec: kv.VirtualMachineInstanceSpec{
 			NodeSelector: selector, Tolerations: a.p.Tolerations, Affinity: affinity,
 			Domain: kv.DomainSpec{
