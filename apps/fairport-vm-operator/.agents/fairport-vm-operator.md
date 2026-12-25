@@ -122,3 +122,9 @@ Offline tests cover busy devices, wrong identities, wipe verification, interrupt
 conversion, reservation refusal, capacity refresh, label consumption and reboot.
 Go unit tests, vet, envtest, chart and app builds and tests passed. No physical
 worker conversion or live rollout was attempted.
+
+## Agent Plan for the customer mount
+Match only the direct /var/data mount. Reject aliases, unrelated and nested mounts,
+preserve the parent and remove only an empty mountpoint after unmount. Test retries.
+
+Release fixtures, Go tests, vet, envtest and all three builds and tests passed. No physical conversion.
