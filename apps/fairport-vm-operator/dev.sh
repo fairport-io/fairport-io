@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")"
 case ${1:-test} in
-  test) go test ./... ;;
+  test) python3 -B internal/discovery/release_test.py && go test ./... ;;
   integration)
     if [ -z "${KUBEBUILDER_ASSETS:-}" ]; then
       KUBEBUILDER_ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.0.0-20261123162629-60736fa48f19 use -p path 1.34.1)

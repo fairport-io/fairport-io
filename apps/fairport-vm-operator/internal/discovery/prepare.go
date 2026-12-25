@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -40,6 +41,9 @@ func Candidates(inv api.Inventory) ([]Device, error) {
 
 var bdf = regexp.MustCompile("^[a-f0-9]{4}:[a-f0-9]{2}:[a-f0-9]{2}[.][0-7]$")
 
+//go:embed release.py
+var releaseStorage string
+
 // Run only in the one-shot preparation Job on a drained Ubuntu worker.
 func Prepare() error {
 	var want []Device
@@ -58,7 +62,7 @@ func Prepare() error {
 	if err := host(`
  test -c /dev/kvm
  test "$(wc -l </proc/swaps)" -eq 1
- vgs fp_vm >/dev/null
+ if test -z "${RELEASE_DATA:-}"; then vgs fp_vm >/dev/null; fi
  modprobe dm_crypt
  command -v pgrep >/dev/null
  if pgrep -f '^(/[^ ]*/)?qemu-(system-|kvm)' >/dev/null; then exit 1; fi
@@ -102,6 +106,15 @@ func Prepare() error {
 	fields := strings.Split(string(gid), ":")
 	if len(fields) != 4 || fields[0] != "disk" || fields[2] == "0" {
 		return fmt.Errorf("invalid disk group")
+	}
+	if release := os.Getenv("RELEASE_DATA"); release != "" {
+		// A chroot alone would unmount only in the pod namespace.
+		cmd := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--root", "--wd",
+			"--", "python3", "-I", "-c", releaseStorage, release)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("burn-in storage release: %w", err)
+		}
 	}
 	if err := bind("/sys", got); err != nil {
 		return err

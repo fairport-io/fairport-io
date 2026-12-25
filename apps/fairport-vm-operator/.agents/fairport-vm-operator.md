@@ -110,3 +110,15 @@ the simulated encrypted lifecycle.
 
 Go tests, vet, envtest, all three build and test targets and the Helm
 legacy API refusal passed. Live API migration remains separate.
+
+## Agent Plan for post-burn-in storage
+Require an explicit, protected release of a single provisioned LV on a drained,
+unreserved worker. Verify ownership and mounts, wipe and verify before removal,
+then expose the pool to the existing OpenEBS class. Test fail-closed retries,
+controller scheduling and host steps offline. No live conversion.
+
+Release uses the protected LV UUID label and a single worker preparation Job.
+Offline tests cover busy devices, wrong identities, wipe verification, interrupted
+conversion, reservation refusal, capacity refresh, label consumption and reboot.
+Go unit tests, vet, envtest, chart and app builds and tests passed. No physical
+worker conversion or live rollout was attempted.

@@ -49,7 +49,7 @@ Reconcile old PCI resource names and pool labels before enrolling workers.
 ## Prepare a joined worker
 
 Use this on a dedicated, drained Ubuntu worker with AppArmor ABI 4, KVM,
-swap disabled, a dedicated thick `fp_vm` VG, LVM2, kmod, procps, psmisc
+swap disabled, a dedicated thick `fp_vm` VG or the burn-in layout below, LVM2, kmod, procps, psmisc
 and a working IOMMU. Require NodeRestriction admission and restrict node
 edits and VMProfiles to administrators. Create the approved VMProfiles first.
 Keep `fairport.ai/vm-qualified` in each profile's node selector. The controller
@@ -107,6 +107,42 @@ Import and resize run as UID 107 with the worker's disk group, no capabilities
 and just the assigned block device. This requires group read/write access
 on both LV and decrypted device and a runtime that preserves it. Verify a
 disposable guest before admitting customers. No runtime files are modified.
+
+### Release a burn-in worker
+
+A trusted provider can provision a dedicated `fp_data` VG tagged
+`fairport_burnin` with a single thick ext4 LV named `data` mounted by UUID
+at /data with defaults and fsck pass 2. Keep /var and the OS off that VG.
+Use a systemd worker with Python 3, LVM2, util-linux and nsenter.
+The discovery controller reports `WaitingForStorageRelease` when this pool
+is present without a release. Existing `fp_vm` workers need no release.
+
+**This permanently erases the burn-in volume.** Use only after successful
+burn-in on trusted machines that have never been handed to a customer.
+Cordon and drain first. Stop all /data consumers. Confirm the disk identity
+and retrieve the exact LV UUID on that worker with
+`sudo lvs --noheadings -o lv_uuid fp_data/data`. An administrator sets
+the release label once, certifying burn-in completion and authorizing
+destruction of that UUID. Never configure this label at registration.
+
+```sh
+kubectl label node "$WORKER" \
+  fairport.ai.node-restriction.kubernetes.io/vm-host=true \
+  fairport.ai.node-restriction.kubernetes.io/release-data="${LV_UUID:?review the burn-in LV first}"
+kubectl get fpvmhost "$WORKER" -w
+```
+
+Keep the node cordoned until Prepared. Only release Jobs use the host PID
+namespace to enter the host mount namespace. The Job verifies the LV and
+mount, unmounts without force, removes its fstab entry, overwrites the full
+LV and reads it back before removal. It renames the empty VG to `fp_vm`.
+The controller waits for OpenEBS to report capacity and consumes the release
+label at preparation completion. An existing reservation blocks release.
+A failed Job blocks qualification. Inspect its logs and resolve conflicts
+before deleting only that failed preparation Job for a retry with the same
+UUID. Do not change labels, tags or mounts during conversion. Removing a
+label cannot undo an accepted wipe. This logical overwrite does not
+sanitize SSD spare blocks or qualify a machine for customer reassignment.
 
 ### Reboots and withdrawal
 
