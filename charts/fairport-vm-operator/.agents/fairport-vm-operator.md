@@ -103,3 +103,8 @@ unchanged and a mismatched volume group was rejected.
 Use explicit worker partition sizes and the os and data VG names. Only convert tagged data/data with existing release checks. Preserve fp_vm.
 
 Offline image, chart, Go and conversion tests passed. Hardware boot and RAID failover remain unverified.
+
+## Agent Plan for qualification recovery
+Pin the patched operator release and verify the default and enabled builds.
+
+Release build and test targets passed.

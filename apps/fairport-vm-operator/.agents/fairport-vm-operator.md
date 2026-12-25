@@ -133,3 +133,10 @@ Release fixtures, Go tests, vet, envtest and all three builds and tests passed. 
 Use explicit worker partition sizes and the os and data VG names. Only convert tagged data/data with existing release checks. Preserve fp_vm.
 
 Offline image, chart, Go and conversion tests passed. Hardware boot and RAID failover remain unverified.
+
+## Agent Plan for qualification recovery
+Restore a missing pool label only after worker and profile checks pass.
+Test persisted recovery, repeat reconciliation, conflicts and ambiguity.
+
+The regression reproduced PoolConflict before the fix. Go tests, vet, envtest,
+and builds and tests for the app and both charts passed. No live rollout.
