@@ -112,14 +112,14 @@ disposable guest before admitting customers. No runtime files are modified.
 
 A trusted provider can provision a dedicated `fp_data` VG tagged
 `fairport_burnin` with a single thick ext4 LV named `data` mounted by UUID
-at /data with defaults and fsck pass 2. Keep /var and the OS off that VG.
+at /var/data with defaults and fsck pass 2. Mount it directly without a symlink. Keep /var and the OS off that VG.
 Use a systemd worker with Python 3, LVM2, util-linux and nsenter.
 The discovery controller reports `WaitingForStorageRelease` when this pool
 is present without a release. Existing `fp_vm` workers need no release.
 
 **This permanently erases the burn-in volume.** Use only after successful
 burn-in on trusted machines that have never been handed to a customer.
-Cordon and drain first. Stop all /data consumers. Confirm the disk identity
+Cordon and drain first. Stop all /var/data consumers. Confirm the disk identity
 and retrieve the exact LV UUID on that worker with
 `sudo lvs --noheadings -o lv_uuid fp_data/data`. An administrator sets
 the release label once, certifying burn-in completion and authorizing
@@ -134,7 +134,7 @@ kubectl get fpvmhost "$WORKER" -w
 
 Keep the node cordoned until Prepared. Only release Jobs use the host PID
 namespace to enter the host mount namespace. The Job verifies the LV and
-mount, unmounts without force, removes its fstab entry, overwrites the full
+mount, unmounts without force, removes its fstab entry and empty mountpoint, overwrites the full
 LV and reads it back before removal. It renames the empty VG to `fp_vm`.
 The controller waits for OpenEBS to report capacity and consumes the release
 label at preparation completion. An existing reservation blocks release.

@@ -74,22 +74,23 @@ def wipe(device, length):
 
 
 def detach(release, marker, started, device):
+    require(os.path.realpath("/var/data") == "/var/data", "Refusing a redirected mountpoint")
     lines = FSTAB.read_text().splitlines(keepends=True)
-    entries = [line for line in lines if not line.lstrip().startswith("#") and line.split()[1:2] == ["/data"]]
+    entries = [line for line in lines if not line.lstrip().startswith("#") and line.split()[1:2] == ["/var/data"]]
     mounts = [line.split() for line in Path("/proc/self/mountinfo").read_text().splitlines()]
-    consumers = [m for m in mounts if m[2] == device or m[4] == "/data" or m[4].startswith("/data/")]
+    consumers = [m for m in mounts if m[2] == device or m[4] == "/var/data" or m[4].startswith("/var/data/")]
     if consumers or entries or not started:
         uuid = run("blkid", "-s", "UUID", "-o", "value", DISK)
         require(uuid and len(entries) == 1 and entries[0].split() ==
-                ["UUID="+uuid, "/data", "ext4", "defaults", "0", "2"], "Unexpected /data fstab")
+                ["UUID="+uuid, "/var/data", "ext4", "defaults", "0", "2"], "Unexpected /var/data fstab")
         require(run("blkid", "-s", "TYPE", "-o", "value", DISK) == "ext4", "Unexpected filesystem")
         if consumers or not started:
-            require(len(consumers) == 1 and consumers[0][2:5] == [device, "/", "/data"],
+            require(len(consumers) == 1 and consumers[0][2:5] == [device, "/", "/var/data"],
                     "Unexpected mount or bind mount")
         if not started:
             run("vgchange", "--addtag", marker, "fp_data")
         if consumers:
-            run("umount", "/data")  # No lazy or forced unmount. Busy files stop conversion.
+            run("umount", "/var/data")  # No lazy or forced unmount. Busy files stop conversion.
         with tempfile.NamedTemporaryFile(mode="w", dir=FSTAB.parent, delete=False) as tmp:
             tmp.writelines(line for line in lines if line != entries[0])
             tmp.flush()
@@ -103,7 +104,12 @@ def detach(release, marker, started, device):
         finally:
             os.close(directory)
     run("systemctl", "daemon-reload")
-    require(not os.path.ismount("/data") and not os.listdir("/data"), "Unexpected underlying /data content")
+    # Do not leave a writable fallback on the OS filesystem. Never recurse.
+    try:
+        os.rmdir("/var/data")
+    except FileNotFoundError:
+        if not started:
+            raise
     require(volume(release)[0] == device and run("dmsetup", "info", "-c", "--noheadings", "-o", "open", DISK) == "0",
             "Device still in use")
 

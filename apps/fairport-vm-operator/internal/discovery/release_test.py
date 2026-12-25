@@ -15,9 +15,12 @@ class ReleaseTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.fstab = Path(tmp.name, "fstab")
-        self.fstab.write_text("os / ext4 defaults 0 1\nUUID=fs /data ext4 defaults 0 2\n")
+        self.fstab.write_text("os / ext4 defaults 0 1\nUUID=fs /var/data ext4 defaults 0 2\n")
         self.mounts = Path(tmp.name, "mountinfo")
-        self.mounts.write_text("1 0 253:1 / /data rw - ext4 /dev/dm-1 rw\n")
+        self.mounts.write_text("1 0 253:1 / /var/data rw - ext4 /dev/dm-1 rw\n")
+        self.real_rmdir = os.rmdir
+        self.mountpoint = Path(tmp.name, "data")
+        self.mountpoint.mkdir()
         self.tags = {"fairport_burnin"}
         self.group = "fp_data"
         self.count = 1
@@ -27,9 +30,15 @@ class ReleaseTest(unittest.TestCase):
                      patch.object(r, "pool", lambda: (self.group, self.tags.copy(), self.count)),
                      patch.object(r, "volume", self.volume), patch.object(r, "wipe", self.wipe),
                      patch.object(r, "Path", lambda path: self.mounts if path == "/proc/self/mountinfo" else None),
-                     patch.object(os.path, "ismount", return_value=False), patch.object(os, "listdir", return_value=[])]:
+                     patch.object(os.path, "realpath", side_effect=lambda path: path),
+                     patch.object(os, "rmdir", self.remove_mountpoint)]:
             mock.start()
             self.addCleanup(mock.stop)
+
+    def remove_mountpoint(self, path):
+        self.assertEqual(path, "/var/data")
+        self.assertFalse(self.mounts.read_text())
+        self.real_rmdir(self.mountpoint)
 
     def command(self, *args):
         self.calls.append(args[0])
@@ -38,6 +47,7 @@ class ReleaseTest(unittest.TestCase):
         if args[0] == "vgchange":
             self.tags.add(args[2])
         elif args[0] == "umount":
+            self.assertEqual(args[1:], ("/var/data",))
             if self.busy:
                 raise RuntimeError("busy")
             self.mounts.write_text("")
@@ -58,7 +68,7 @@ class ReleaseTest(unittest.TestCase):
 
     def wipe(self, *args):
         self.assertFalse(self.mounts.read_text())
-        self.assertNotIn("/data", self.fstab.read_text())
+        self.assertNotIn("/var/data", self.fstab.read_text())
         self.calls.append("wipe")
         if self.fail_wipe:
             raise RuntimeError("readback")
@@ -67,7 +77,7 @@ class ReleaseTest(unittest.TestCase):
         self.busy = True
         with self.assertRaisesRegex(RuntimeError, "busy"):
             r.convert(UUID)
-        self.assertIn("/data", self.fstab.read_text())
+        self.assertIn("/var/data", self.fstab.read_text())
         self.assertNotIn("wipe", self.calls)
         self.busy = False
         self.fail_wipe = True
@@ -82,6 +92,21 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.fstab.read_text(), "os / ext4 defaults 0 1\n")
         self.assertEqual(self.calls.count("lvremove"), 1)
 
+    def test_mount_guard(self):
+        with patch.object(os.path, "realpath", return_value="/elsewhere"), self.assertRaises(RuntimeError):
+            r.convert(UUID)
+        original = self.mounts.read_text()
+        self.mounts.write_text(original + "2 1 8:1 / /var/data/child rw - ext4 /dev/dm-2 rw\n")
+        with self.assertRaises(RuntimeError):
+            r.convert(UUID)
+        self.assertNotIn("umount", self.calls)
+        self.mounts.write_text(original)
+        (self.mountpoint / "unexpected").touch()
+        with self.assertRaises(OSError):
+            r.convert(UUID)
+        self.assertNotIn("wipe", self.calls)
+        self.assertTrue((self.mountpoint / "unexpected").exists())
+
     def test_refusal(self):
         for bad in ("true", UUID[::-1]):
             with self.assertRaises(RuntimeError):
@@ -90,7 +115,7 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             r.convert(UUID)
         self.count = 1
-        self.mounts.write_text(self.mounts.read_text().replace("/data", "/var"))
+        self.mounts.write_text(self.mounts.read_text().replace("/var/data", "/var"))
         with self.assertRaises(RuntimeError):
             r.convert(UUID)
         self.assertNotIn("umount", self.calls)
