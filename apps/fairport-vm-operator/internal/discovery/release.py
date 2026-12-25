@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-DISK = "/dev/fp_data/data"
+DISK = "/dev/data/data"
 FSTAB = Path("/etc/fstab")
 
 
@@ -30,7 +30,7 @@ def report(tool, fields):
 
 def pool():
     matches = [v for v in report("vgs", "vg_name,vg_tags,vg_missing_pv_count,lv_count")
-               if v["vg_name"] in ("fp_data", "fp_vm")]
+               if v["vg_name"] in ("data", "fp_vm")]
     require(len(matches) == 1 and int(matches[0]["vg_missing_pv_count"]) == 0, "Missing or conflicting pool")
     group = matches[0]
     tags = set(group["vg_tags"].split(","))
@@ -40,7 +40,7 @@ def pool():
 
 def volume(release):
     rows = [v for v in report("lvs", "vg_name,lv_name,lv_uuid,lv_attr,lv_size,lv_kernel_major,lv_kernel_minor")
-            if v["vg_name"] == "fp_data"]
+            if v["vg_name"] == "data"]
     require(len(rows) == 1, "Unexpected logical volumes")
     lv = rows[0]
     require(lv["lv_name"] == "data" and lv["lv_uuid"] == release and lv["lv_attr"].startswith("-wi-a"),
@@ -88,7 +88,7 @@ def detach(release, marker, started, device):
             require(len(consumers) == 1 and consumers[0][2:5] == [device, "/", "/var/data"],
                     "Unexpected mount or bind mount")
         if not started:
-            run("vgchange", "--addtag", marker, "fp_data")
+            run("vgchange", "--addtag", marker, "data")
         if consumers:
             run("umount", "/var/data")  # No lazy or forced unmount. Busy files stop conversion.
         with tempfile.NamedTemporaryFile(mode="w", dir=FSTAB.parent, delete=False) as tmp:
@@ -130,13 +130,13 @@ def convert(release):
         wipe(device, length)
         require(volume(release) == (device, length), "LV changed during wipe")
         if "fairport_verified" not in tags:
-            run("vgchange", "--addtag", "fairport_verified", "fp_data")
+            run("vgchange", "--addtag", "fairport_verified", "data")
             tags.add("fairport_verified")
         run("lvremove", "--yes", DISK)
-    require("fairport_verified" in tags and pool() == ("fp_data", tags | {marker}, 0), "Missing release marker or unexpected LV")
+    require("fairport_verified" in tags and pool() == ("data", tags | {marker}, 0), "Missing release marker or unexpected LV")
     if "fairport_vm" not in tags:
-        run("vgchange", "--addtag", "fairport_vm", "fp_data")
-    run("vgrename", "fp_data", "fp_vm")
+        run("vgchange", "--addtag", "fairport_vm", "data")
+    run("vgrename", "data", "fp_vm")
     require(pool() == ("fp_vm", tags | {marker, "fairport_vm"}, 0), "VM pool not ready")
 
 

@@ -1,0 +1,191 @@
+#!/bin/bash
+# Fresh UEFI Ubuntu cloud images only. Never migrate a running system.
+set -euo pipefail
+target=/mnt/target
+fail() { echo "worker-os: $*" >&2; exit 1; }
+uuid() { blkid -s UUID -o value "$1"; }
+part() {
+  case "$1" in *[0-9]) printf '%sp%s' "$1" "$2";; *) printf '%s%s' "$1" "$2";; esac
+}
+
+block() { [[ -b $1 ]]; }
+
+validate() {
+  (( $# == 1 || $# == 2 )) || fail "Expected one or two OS IDs"
+  local id disk bytes first=
+  for n in "$FP_EFI_MIB" "$FP_BOOT_MIB" "$FP_ROOT_MIB" "$FP_VAR_PERCENT"; do
+    [[ $n =~ ^[1-9][0-9]{0,8}$ ]] || fail "Invalid partition size"
+  done
+  (( FP_EFI_MIB >= 512 && FP_BOOT_MIB >= 1024 && FP_ROOT_MIB >= 16384 && FP_VAR_PERCENT <= 100 )) || fail "Unsupported OS sizes"
+  disks=()
+  for id in "$@"; do
+    [[ $id =~ ^/dev/disk/by-id/[A-Za-z0-9_.:+-]+$ ]] || fail "Expected disk by-id"
+    disk=$(readlink -e "$id")
+    [[ $disk =~ ^/dev/(nvme[0-9]+n[0-9]+|sd[a-z]+|vd[a-z]+)$ ]] && block "$disk" || fail "Expected whole disk"
+    [[ $disk != "${disks[0]:-}" ]] || fail "Duplicate OS disk"
+    [[ $(lsblk -nr -o TYPE "$disk") == disk && $(blockdev --getro "$disk") == 0 ]] || fail "Busy or read-only $disk"
+    mounts=$(lsblk -nr -o MOUNTPOINTS "$disk")
+    [[ -z $mounts ]] || fail "Mounted OS disk"
+    signatures=$(wipefs --noheadings --output TYPE "$disk")
+    [[ -z $signatures ]] || fail "$disk requires separate sanitization"
+    bytes=$(blockdev --getsize64 "$disk")
+    (( bytes >= 160 * 1024**3 )) || fail "OS disk too small"
+    [[ -z $first || $first == "$bytes" ]] || fail "Unequal mirror sizes"
+    (( (bytes / 1048576 - FP_EFI_MIB - FP_BOOT_MIB - FP_ROOT_MIB - 512) * FP_VAR_PERCENT >= 102400 )) || fail "Insufficient capacity"
+    first=$bytes
+    disks+=("$disk")
+  done
+  groups=$(vgs --noheadings -o vg_name)
+  [[ ! $groups =~ (^|[[:space:]])os([[:space:]]|$) ]] || fail "Existing os"
+  [[ ! -e /dev/md/fpboot && ! -e /dev/md/fpos ]] || fail "Existing OS arrays"
+}
+
+partition() {
+  local disk p1 p2 p3 kind=8e00
+  (( ${#disks[@]} == 1 )) || kind=fd00
+  esps=()
+  boots=()
+  pvs=()
+  for disk in "${disks[@]}"; do
+    sgdisk --clear -n1:0:+"${FP_EFI_MIB}M" -t1:ef00 -n2:0:+"${FP_BOOT_MIB}M" -t2:8300 -n3:0:0 -t3:"$kind" "$disk"
+    if [[ $kind == fd00 ]]; then sgdisk -t2:fd00 "$disk"; fi
+    partprobe "$disk"
+    p1=$(part "$disk" 1); p2=$(part "$disk" 2); p3=$(part "$disk" 3)
+    for attempt in {1..30}; do
+      block "$p1" && block "$p2" && block "$p3" && break
+      sleep 1
+    done
+    block "$p1" && block "$p2" && block "$p3" || fail "Missing partitions"
+    esps+=("$p1"); boots+=("$p2"); pvs+=("$p3")
+  done
+  boot=${boots[0]}
+  pv=${pvs[0]}
+  if [[ $kind == fd00 ]]; then
+    boot=/dev/md/fpboot
+    pv=/dev/md/fpos
+    mdadm --create "$boot" --name=fpboot --level=1 --metadata=1.0 --raid-devices=2 --run "${boots[@]}"
+    mdadm --create "$pv" --name=fpos --level=1 --metadata=1.2 --raid-devices=2 --run "${pvs[@]}"
+  fi
+  vgcreate --physicalextentsize 4m os "$pv"
+  lvcreate --noudevsync -L "${FP_ROOT_MIB}M" -n root os
+  lvcreate --noudevsync -l "${FP_VAR_PERCENT}%FREE" -n var os
+}
+
+source_image() {
+  raw=$(mktemp)
+  src=$(mktemp -d)
+  trap 'if [[ -n ${loop:-} ]]; then umount -R "$src" 2>/dev/null || true; losetup -d "$loop"; fi; rm -f "$raw"; rmdir "$src"' EXIT
+  qemu-img info -f qcow2 --output=json /tmp/image.qcow2 | jq -e 'has("backing-filename") | not' >/dev/null
+  qemu-img convert -f qcow2 -O raw /tmp/image.qcow2 "$raw"
+  loop=$(losetup --read-only --partscan --find --show "$raw")
+  for attempt in {1..30}; do [[ -b ${loop}p15 ]] && break; sleep 1; done
+  mount -t ext4 -o ro,noload "${loop}p1" "$src"
+  [[ -d $src/boot && ! -L $src/boot ]] || fail "Missing boot directory"
+  boot_source=
+  for candidate in "${loop}p13" "${loop}p16"; do
+    if [[ -b $candidate && $(blkid -s TYPE -o value "$candidate") == ext4 ]]; then
+      [[ -z $boot_source ]] || fail "Ambiguous boot partition"
+      boot_source=$candidate
+    fi
+  done
+  [[ -n $boot_source ]] || fail "Missing ext4 boot partition"
+  mount -t ext4 -o ro,noload "$boot_source" "$src/boot"
+  mount -t vfat -o ro "${loop}p15" "$src/boot/efi"
+  grep -qx 'ID=ubuntu' "$src/etc/os-release" || fail "Expected Ubuntu"
+  [[ -s $src/boot/efi/EFI/BOOT/BOOTX64.EFI && -s $src/boot/efi/EFI/ubuntu/grubx64.efi ]] || fail "Missing EFI loaders"
+  [[ -d $src/var && ! -L $src/var ]] || fail "Unexpected /var"
+  compgen -G "$src/boot/vmlinuz-*" >/dev/null || fail "Missing kernel"
+  awk '!/^ *#/ && NF && $2 != "/" && $2 != "/boot" && $2 != "/boot/efi" {exit 1}' "$src/etc/fstab"
+}
+
+install_image() {
+  [[ -d /sys/firmware/efi && $(uname -m) == x86_64 ]] || fail "Requires x86_64 UEFI"
+  [[ ! -e $target ]] || fail "Target already exists"
+  source_image
+  validate "$@"
+  partition
+  mkfs.ext4 -q /dev/os/root
+  mkfs.ext4 -q -m 1 /dev/os/var
+  mkfs.ext4 -q "$boot"
+  for esp in "${esps[@]}"; do mkfs.fat -F32 "$esp"; done
+  mkdir -p "$target"
+  mount /dev/os/root "$target"
+  mkdir -p "$target"/{var,boot}
+  mount /dev/os/var "$target/var"
+  mount "$boot" "$target/boot"
+  rsync -aHAXx --numeric-ids "$src/" "$target/"
+  rsync -aHAXx --numeric-ids "$src/boot/" "$target/boot/"
+  mkdir -p "$target/boot/efi"
+  mount "${esps[0]}" "$target/boot/efi"
+  cp -r "$src/boot/efi/EFI" "$target/boot/efi/"
+  root_uuid=$(uuid /dev/os/root)
+  var_uuid=$(uuid /dev/os/var)
+  boot_uuid=$(uuid "$boot")
+  esp_uuid=$(uuid "${esps[0]}")
+  cat >"$target/etc/fstab" <<EOF
+UUID=$root_uuid / ext4 defaults 0 1
+UUID=$var_uuid /var ext4 defaults 0 2
+UUID=$boot_uuid /boot ext4 defaults 0 2
+UUID=$esp_uuid /boot/efi vfat umask=0077,nofail,x-systemd.device-timeout=5s 0 1
+EOF
+  # The filesystem sizes are intentional, including the VG reserve.
+  printf 'growpart: {mode: "off"}\nresize_rootfs: false\n' >"$target/etc/cloud/cloud.cfg.d/99-worker-os.cfg"
+  if (( ${#disks[@]} == 2 )); then
+    mkdir -p "$target/etc/mdadm"
+    mdadm --detail --scan "$boot" "$pv" > "$target/etc/mdadm/mdadm.conf"
+    [[ $(grep -c '^ARRAY ' "$target/etc/mdadm/mdadm.conf") == 2 ]]
+  fi
+}
+
+finish() {
+  local boot_uuid root_uuid image kernel esp tmp
+  boot_uuid=$(uuid "$(findmnt -n -o SOURCE -M "$target/boot")")
+  root_uuid=$(uuid /dev/os/root)
+  [[ -n $boot_uuid && $(chroot "$target" grub-probe --target=fs_uuid /boot) == "$boot_uuid" ]]
+  if (( $# == 2 )); then
+    for array in /dev/md/fpboot /dev/md/fpos; do
+      mdadm --wait "$array" || [[ $? == 1 ]]
+      mdadm --detail --test "$array" >/dev/null
+      [[ $(cat "/sys/class/block/$(basename "$(readlink -e "$array")")/md/degraded") == 0 ]]
+    done
+  fi
+  if [[ -x $target/usr/bin/dracut ]]; then
+    mkdir -p "$target/etc/dracut.conf.d"
+    printf 'add_dracutmodules+=" mdraid lvm "\nmdadmconf="yes"\n' >"$target/etc/dracut.conf.d/90-worker.conf"
+    for image in "$target"/boot/vmlinuz-*; do
+      kernel=${image##*/vmlinuz-}
+      chroot "$target" dracut --force --no-hostonly --fstab "/boot/initrd.img-$kernel" "$kernel"
+    done
+  else
+    chroot "$target" update-initramfs -u -k all
+  fi
+  for image in "$target"/boot/vmlinuz-*; do
+    [[ -s "$target/boot/initrd.img-${image##*/vmlinuz-}" ]] || fail "Missing initramfs"
+  done
+  chroot "$target" update-grub
+  grep -Fq "root=UUID=$root_uuid" "$target/boot/grub/grub.cfg" ||
+    grep -Eq 'root=/dev/(mapper/os-root|os/root) ' "$target/boot/grub/grub.cfg"
+  for dir in ubuntu BOOT; do
+    printf 'search --no-floppy --fs-uuid --set=root %s\nset prefix=($root)/grub\nconfigfile $prefix/grub.cfg\n' "$boot_uuid" >"$target/boot/efi/EFI/$dir/grub.cfg"
+  done
+  if (( $# == 2 )); then
+    esp=$(part "$(readlink -e "$2")" 1)
+    tmp=$(mktemp -d)
+    mount "$esp" "$tmp"
+    cp -r "$target/boot/efi/EFI" "$tmp/"
+    diff -r "$target/boot/efi/EFI" "$tmp/EFI"
+    umount "$tmp"
+    rmdir "$tmp"
+  fi
+  sync
+  umount -R "$target"
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  action=$1; shift
+  case "$action" in
+    install) install_image "$@" ;;
+    finish) finish "$@" ;;
+    *) fail "Expected install or finish" ;;
+  esac
+fi

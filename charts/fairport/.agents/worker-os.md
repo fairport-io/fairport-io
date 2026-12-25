@@ -1,0 +1,17 @@
+## Objective
+Opt-in fresh worker OS layout. Preserve the legacy image path for all other hosts.
+
+## Agent Plan
+Use explicitly selected blank OS devices. Mirror boot and LVM on two disks,
+support one disk, keep independent EFI loaders, size root at 100 GiB and var
+at 95% of remaining extents. Validate the boot chain before reboot. Exercise
+the installer with offline fixtures and render the chart. No live disk writes.
+
+## Checks
+Offline single-disk and mirror simulations, image build and chart tests passed.
+No live disks or firmware tested. Require a disposable UEFI boot test before rollout.
+
+## Agent Plan for named groups
+Use explicit worker partition sizes and the os and data VG names. Only convert tagged data/data with existing release checks. Preserve fp_vm.
+
+Offline image, chart, Go and conversion tests passed. Hardware boot and RAID failover remain unverified.

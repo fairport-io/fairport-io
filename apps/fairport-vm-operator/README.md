@@ -182,6 +182,6 @@ omit the CPU Manager selector. Host passthrough, exclusive host reservation,
 GPU isolation checks and matching resource requests and limits still apply.
 
 ## Worker storage
-Existing VM pools use fp_vm. For a trusted worker with a dedicated fp_data
+Existing VM pools use fp_vm. For a trusted worker with a dedicated data
 burn-in volume see [one-way release after burn-in](../../charts/fairport-vm-operator/README.md#release-a-burn-in-worker).
 The protected VM host label alone never authorizes wiping the volume.
