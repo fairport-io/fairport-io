@@ -140,3 +140,14 @@ Test persisted recovery, repeat reconciliation, conflicts and ambiguity.
 
 The regression reproduced PoolConflict before the fix. Go tests, vet, envtest,
 and builds and tests for the app and both charts passed. No live rollout.
+
+## Agent Plan for VM frontend isolation
+Preserve the same-namespace guest allow policy. Add explicit egress denies
+for private networks, other tenants and infrastructure. Make additional site
+exclusions optional. Test default isolation, opt-in internet and upgrade safety.
+
+Unit tests, vet, envtest and all three builds and tests passed. Disposable
+Cilium endpoints verified deny precedence and opt-in egress. An Ubuntu guest
+using the rendered policies reached guest-labelled peers across nodes and
+public HTTPS. Cilium reported drops for management, node, API and cross-tenant
+traffic. This exercised the policies without deploying a new controller.

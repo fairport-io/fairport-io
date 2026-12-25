@@ -195,10 +195,16 @@ GPU discovery. Use only manually qualified CPU workers in that mode.
 ## Install a disposable CPU guest
 
 From the repository root, review the example files and select a qualified worker.
-The example is isolated from external guest traffic by default. To allow IPv4
-internet egress, configure `spec.internetAccess: true` and the site's excluded
-IPv4 ranges in `spec.excludedCIDRs` on VMTenant before the first VM. Review all
-other policies and host exceptions. Changing an existing policy requires review.
+Guests can reach other guest endpoints in their own tenant namespace.
+Set `spec.internetAccess: true` on VMTenant to allow public IPv4 egress.
+The operator denies private, shared and link-local networks, nodes, the API
+server and other tenants. Add any public management ranges to the optional
+`spec.excludedCIDRs`. Keep guest labels and policy writes administrator-only.
+
+The operator creates `fairport-frontend-deny` before checking the existing
+`fairport-frontend` allow policy. Existing guests receive the additional policy
+on reconciliation. Review both policies before changing tenant settings.
+Verify Cilium enforcement and host exceptions before admitting workloads.
 
 ```sh
 # Fresh cluster only. Provision the cpu-small worker first and use an isolated namespace.

@@ -18,28 +18,48 @@ import (
 	"strings"
 )
 
-// One policy per tenant, shared across VM lifetimes. Deny external traffic by default.
+// Keep the original allow policy intact when adding protection to an existing tenant.
 func (a *run) policy(tenant api.TenantSpec) error {
 	peer := map[string]any{"matchLabels": map[string]any{"compute.fairport.ai/guest": "true"}}
 	spec := map[string]any{"endpointSelector": peer, "ingress": []any{map[string]any{"fromEndpoints": []any{peer}}}, "egress": []any{map[string]any{"toEndpoints": []any{peer}}}}
+	entities := []any{"host", "remote-node", "kube-apiserver"}
+	var deny []any
 	if tenant.InternetAccess {
-		if len(tenant.ExcludedCIDRs) == 0 {
-			return fmt.Errorf("site exclusions required before enabling internet")
-		}
 		excluded := []any{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4"}
 		for _, block := range tenant.ExcludedCIDRs {
 			prefix, err := netip.ParsePrefix(block)
-			if err != nil || !prefix.Addr().Is4() || prefix.Masked() != prefix {
+			if err != nil || !prefix.Addr().Is4() || prefix.Masked() != prefix || prefix.Bits() == 0 {
 				return fmt.Errorf("invalid excluded IPv4 prefix")
 			}
 			excluded = append(excluded, block)
 		}
 		spec["egress"] = append(spec["egress"].([]any), map[string]any{"toCIDRSet": []any{map[string]any{"cidr": "0.0.0.0/0", "except": excluded}}})
+		deny = append(deny, map[string]any{"toCIDR": excluded})
+	} else {
+		entities = append(entities, "world")
 	}
+	// CIDRs cover external addresses. Cilium identifies managed pods by labels.
+	notIn := func(key, value string) map[string]any {
+		return map[string]any{"matchExpressions": []any{
+			map[string]any{"key": key, "operator": "NotIn", "values": []any{value}},
+		}}
+	}
+	deny = append(deny, map[string]any{"toEntities": entities},
+		map[string]any{"toEndpoints": []any{
+			notIn("k8s:io.kubernetes.pod.namespace", a.v.Namespace),
+			notIn("compute.fairport.ai/guest", "true"),
+		}})
+	if err := a.ensurePolicy("fairport-frontend-deny", map[string]any{"endpointSelector": peer, "egressDeny": deny}); err != nil {
+		return err
+	}
+	return a.ensurePolicy("fairport-frontend", spec)
+}
+
+func (a *run) ensurePolicy(name string, spec map[string]any) error {
 	policy := &unstructured.Unstructured{}
 	policy.SetAPIVersion("cilium.io/v2")
 	policy.SetKind("CiliumNetworkPolicy")
-	policy.SetName("fairport-frontend")
+	policy.SetName(name)
 	policy.SetNamespace(a.v.Namespace)
 	err := a.Get(a.ctx, client.ObjectKeyFromObject(policy), policy)
 	if kerr.IsNotFound(err) {
@@ -53,7 +73,7 @@ func (a *run) policy(tenant api.TenantSpec) error {
 		return err
 	}
 	if policy.GetDeletionTimestamp() != nil || !reflect.DeepEqual(policy.Object["spec"], spec) {
-		return fmt.Errorf("unexpected tenant policy")
+		return fmt.Errorf("unexpected tenant policy %s", name)
 	}
 	return nil
 }
