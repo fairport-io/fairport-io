@@ -368,6 +368,11 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		}
 	}
 	if done {
+		if _, present := n.Labels[qualifiedLabel]; !present {
+			before := n.DeepCopy()
+			n.Labels[qualifiedLabel] = poolName
+			return "RestoringQualification", r.Patch(ctx, n, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
+		}
 		if n.Labels[qualifiedLabel] != poolName {
 			return "PoolConflict", nil
 		}

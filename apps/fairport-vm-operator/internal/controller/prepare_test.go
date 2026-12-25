@@ -147,7 +147,27 @@ func TestWorkerPreparation(t *testing.T) {
 		t.Fatal(n.Labels, n.Annotations)
 	}
 	n.Spec.Unschedulable = false
+	n.Labels[qualifiedLabel] = "other"
+	check("NoCompatibleProfile")
+	delete(n.Labels, qualifiedLabel)
+	must(c.Update(ctx, n))
+	alternate := p.DeepCopy()
+	alternate.Name = "alternate"
+	alternate.ResourceVersion = ""
+	alternate.Spec.Template.Spec.NodeSelector[qualifiedLabel] = "alternate"
+	must(c.Create(ctx, alternate))
+	check("AmbiguousProfiles")
+	must(c.Delete(ctx, alternate))
+	check("RestoringQualification")
+	must(c.Get(ctx, client.ObjectKeyFromObject(n), n))
+	if n.Labels[qualifiedLabel] != "pool" {
+		t.Fatal("missing qualification after repair")
+	}
+	version := n.ResourceVersion
 	check("")
+	if n.ResourceVersion != version {
+		t.Fatal("repeated qualification changed the node")
+	}
 	h := &api.FairportVMHost{ObjectMeta: m.ObjectMeta{Name: n.Name, OwnerReferences: []m.OwnerReference{*m.NewControllerRef(n, core.SchemeGroupVersion.WithKind("Node"))}}, Status: assess(n, inv, pci, time.Now())}
 	must(c.Create(ctx, h))
 	a := run{Reconciler: &Reconciler{Client: c, Discovery: true}, ctx: ctx, p: plan{GPUs: 1, Accelerators: p.Spec.Accelerators, TemplateSpec: *p.Spec.Template.Spec.DeepCopy()}, s: &api.FairportVMStatus{}, v: &api.FairportVM{}}

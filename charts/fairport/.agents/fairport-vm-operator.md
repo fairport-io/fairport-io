@@ -48,3 +48,8 @@ A disposable containerd CRI test with ownership overrides off verified UID
 107 read/write and QCOW2 conversion using the block device group. Physical
 GPU rebinding, host AppArmor loading and a complete encrypted guest on a
 fresh worker still need hardware qualification.
+
+## Agent Plan for qualification recovery
+Pin the patched operator release and verify the default and enabled builds.
+
+Release build and test targets passed.
