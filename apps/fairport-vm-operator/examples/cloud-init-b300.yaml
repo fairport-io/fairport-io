@@ -1,0 +1,53 @@
+#cloud-config
+ssh_pwauth: false
+disable_root: true
+ssh_authorized_keys:
+  - REPLACE_WITH_PUBLIC_KEY
+write_files:
+  - path: /usr/local/sbin/prepare-b300
+    permissions: '0750'
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      . /etc/os-release
+      [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && $(uname -m) == x86_64 ]]
+      export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+      apt=(apt-get -o Acquire::Retries=5 -o DPkg::Lock::Timeout=300)
+      install=("${apt[@]}" install -y --no-install-recommends)
+      repo=https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64
+      tmp=$(mktemp -d)
+      trap 'rm -f "$tmp/keyring.deb"; rmdir "$tmp"' EXIT
+      curl -fsSL --retry 5 --proto '=https' --proto-redir '=https' "$repo/cuda-keyring_1.1-1_all.deb" -o "$tmp/keyring.deb"
+      echo "d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba  $tmp/keyring.deb" | sha256sum -c -
+      dpkg -i "$tmp/keyring.deb"
+      "${apt[@]}" update --error-on=any
+      "${install[@]}" nvidia-driver-pinning-595
+      # The cloud kernel omits the NVSwitch bridge modules on subsequent upgrades.
+      "${install[@]}" linux-generic "linux-headers-$(uname -r)" "linux-modules-extra-$(uname -r)" \
+        nvidia-headless-open libnvsdm nvlsm infiniband-diags pciutils \
+        docker.io nvidia-container-toolkit
+      printf '%s\n' ib_umad mlx5_ib nvidia nvidia_uvm > /etc/modules-load.d/b300.conf
+      if [[ -d /sys/module/nouveau ]]; then modprobe -r nouveau; fi
+      for module in ib_umad mlx5_ib nvidia nvidia_uvm; do modprobe "$module"; done
+      # Fabric Manager starts during package installation and snapshots the bridge list.
+      "${install[@]}" nvidia-persistenced nvidia-fabricmanager
+      systemctl enable --now nvidia-persistenced nvidia-fabricmanager
+      nvidia-ctk runtime configure --runtime=docker
+      systemctl enable docker
+      systemctl restart docker
+      fabric_ready() {
+        nvidia-smi -q | awk '
+          /^    Fabric *$/ {fabric=1; next}
+          fabric && /State *:/ {ready=($NF=="Completed")}
+          fabric && /Status *:/ {if (ready && $NF=="Success") n++; fabric=0}
+          END {exit n!=8}'
+      }
+      for i in {1..60}; do
+        if fabric_ready; then break; fi
+        sleep 2
+      done
+      nvidia-smi topo -m
+      fabric_ready
+      [[ $(docker run --rm --network none --gpus all ubuntu:24.04 nvidia-smi -L | grep -c '^GPU ') == 8 ]]
+runcmd:
+  - [/usr/local/sbin/prepare-b300]
