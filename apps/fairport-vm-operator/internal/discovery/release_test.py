@@ -22,7 +22,7 @@ class ReleaseTest(unittest.TestCase):
         self.mountpoint = Path(tmp.name, "data")
         self.mountpoint.mkdir()
         self.tags = {"fairport_burnin"}
-        self.group = "fp_data"
+        self.group = "data"
         self.count = 1
         self.busy = self.fail_wipe = False
         self.calls = []
@@ -55,9 +55,11 @@ class ReleaseTest(unittest.TestCase):
             return "0"
         elif args[0] == "lvremove":
             self.assertIn("fairport_verified", self.tags)
+            self.assertEqual(args[-1], "/dev/data/data")
             self.count = 0
         elif args[0] == "vgrename":
             self.assertEqual(self.count, 0)
+            self.assertEqual(args[1:], ("data", "fp_vm"))
             self.group = args[2]
         else:
             self.assertEqual(args[0], "systemctl")
@@ -120,6 +122,18 @@ class ReleaseTest(unittest.TestCase):
             r.convert(UUID)
         self.assertNotIn("umount", self.calls)
         self.assertNotIn("wipe", self.calls)
+
+
+class PoolTest(unittest.TestCase):
+    def test_ownership(self):
+        data = dict(vg_name="data", vg_tags="fairport_burnin", vg_missing_pv_count=0, lv_count=1)
+        with patch.object(r, "report", return_value=[data]) as report:
+            self.assertEqual(r.pool(), ("data", {"fairport_burnin"}, 1))
+            for rows in ([dict(data, vg_tags="")], [dict(data, vg_missing_pv_count=1)],
+                         [dict(data, vg_name="os")], [data, dict(data, vg_name="fp_vm")]):
+                report.return_value = rows
+                with self.assertRaises(RuntimeError):
+                    r.pool()
 
 
 class WipeTest(unittest.TestCase):

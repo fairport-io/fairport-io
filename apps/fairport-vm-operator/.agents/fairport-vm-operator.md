@@ -128,3 +128,8 @@ Match only the direct /var/data mount. Reject aliases, unrelated and nested moun
 preserve the parent and remove only an empty mountpoint after unmount. Test retries.
 
 Release fixtures, Go tests, vet, envtest and all three builds and tests passed. No physical conversion.
+
+## Agent Plan for named groups
+Use explicit worker partition sizes and the os and data VG names. Only convert tagged data/data with existing release checks. Preserve fp_vm.
+
+Offline image, chart, Go and conversion tests passed. Hardware boot and RAID failover remain unverified.

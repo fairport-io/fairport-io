@@ -264,7 +264,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 	capacity, err := capacityGiB(ctx, r.Client, n.Name, reserved != nil)
 	pendingPool := false
 	if err != nil {
-		total, dataErr := poolCapacity(ctx, r.Client, n.Name, "fp_data", true)
+		total, dataErr := poolCapacity(ctx, r.Client, n.Name, "data", true)
 		if dataErr == nil {
 			if release == "" {
 				return "WaitingForStorageRelease", nil

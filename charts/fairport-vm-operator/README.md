@@ -110,7 +110,7 @@ disposable guest before admitting customers. No runtime files are modified.
 
 ### Release a burn-in worker
 
-A trusted provider can provision a dedicated `fp_data` VG tagged
+A trusted provider can provision a dedicated `data` VG tagged
 `fairport_burnin` with a single thick ext4 LV named `data` mounted by UUID
 at /var/data with defaults and fsck pass 2. Mount it directly without a symlink. Keep /var and the OS off that VG.
 Use a systemd worker with Python 3, LVM2, util-linux and nsenter.
@@ -121,7 +121,7 @@ is present without a release. Existing `fp_vm` workers need no release.
 burn-in on trusted machines that have never been handed to a customer.
 Cordon and drain first. Stop all /var/data consumers. Confirm the disk identity
 and retrieve the exact LV UUID on that worker with
-`sudo lvs --noheadings -o lv_uuid fp_data/data`. An administrator sets
+`sudo lvs --noheadings -o lv_uuid data/data`. An administrator sets
 the release label once, certifying burn-in completion and authorizing
 destruction of that UUID. Never configure this label at registration.
 

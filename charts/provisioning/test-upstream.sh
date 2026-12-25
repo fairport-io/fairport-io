@@ -28,6 +28,7 @@ workflows:
   mac_addresses: ["*"]
   image_url: http://$HOST_IP:7173/ubuntu-2404.img
 - name: server-2404
+  install_timeout: 14400
   mac_addresses: ["00:11:22:33:44:55"]
   image_url: http://$HOST_IP:7173/server.img
 EOF
@@ -155,3 +156,8 @@ for run in 1 2; do
     test "$(cat "$STATE/unmanaged")" = manual-wrs
 done
 printf 'Upstream compatibility, repeated installation, and stale rule-set pruning checks passed.\n'
+
+grep -q 'global_timeout: 14400' "$test_dir/multiple.yaml"
+grep -q 'global_timeout: 1800' "$test_dir/default.yaml"
+grep -Fq 'worker-os install "${FP_OS_DISKS[@]}"' "$test_dir/multiple.yaml"
+grep -Fq 'worker-os finish "${FP_OS_DISKS[@]}"' "$test_dir/multiple.yaml"

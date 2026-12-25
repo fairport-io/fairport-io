@@ -178,7 +178,7 @@ helmfile:
     namespace: provisioning
     createNamespace: true
     chart: oci://ghcr.io/fairport-io/charts/provisioning
-    version: 1.0.4
+    version: 1.1.0
     atomic: true
     wait: true
     needs: [ "slurm/slurm" ]
@@ -241,7 +241,7 @@ helmfile:
     namespace: fp-vm-system
     createNamespace: true
     chart: oci://ghcr.io/fairport-io/charts/fairport-vm-operator
-    version: 0.5.1
+    version: 0.5.2
     atomic: true
     wait: true
     needs: [ "kubevirt/kubevirt", "openebs/openebs" ]

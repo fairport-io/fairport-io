@@ -59,3 +59,7 @@ helm delete --namespace fairport fairport
 | [Virtualization](#virtualization) 💻 | ❌ Disabled    | [kubevirt](../kubevirt/README.md)                                   | Runs virtual machines next to containers, with GPU and accelerator passthrough |
 | [Virtualization](#virtualization) | ❌ Disabled | [fairport-vm-operator](../fairport-vm-operator/README.md) | Pilot lifecycle for encrypted CPU guests on dedicated workers |
 | [Database](#database) 🗄️             | ✅ Enabled     | [cloudnative-pg](../cloudnative-pg/README.md)                       | A Kubernetes native implementation of Postgres with high availability and speed optimizations |
+
+Provisioning 1.1.0 supports opt-in split worker OS storage. See
+[the provisioning chart](../provisioning/README.md#optional-worker-os-layout)
+for installer requirements. Existing workflows retain direct imaging by default.

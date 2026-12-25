@@ -129,3 +129,19 @@ echo "nameserver <your-nameserver>" > /etc/resolv.conf
 
 ```
 
+
+## Optional worker OS layout
+
+Leave the pre-install hook unchanged to keep direct imaging. For fresh workers,
+set the Bash array `FP_OS_DISKS` in `custom_installer_pxe_pre_install_cmd`
+to one persistent whole-disk path under `/dev/disk/by-id/` or two equal-sized
+paths for RAID1. Check `[[ $FP_OS_LAYOUT_VERSION == 2 ]] || crit "Upgrade installer"`
+first. Keep `wipe_all_disks: false`. Set workflow `install_timeout: 14400`
+for initial mirror synchronization. The default is 1800 seconds.
+
+Each disk needs at least 160 GiB. Export the validated layout in the hook.
+For a 1 GiB EFI partition, 3 GiB /boot and 100 GiB root LV with 95% of
+remaining extents in the os VG assigned to /var, use
+`export FP_EFI_MIB=1024 FP_BOOT_MIB=3072 FP_ROOT_MIB=102400 FP_VAR_PERCENT=95`. The post-install hook must provide
+lvm2, mdadm, GRUB and initramfs tools in the target before finalization.
+See the tinkerbell-tools README for image and recovery requirements.

@@ -107,7 +107,7 @@ spec:
             data: |
               version: "0.1"
               name: {{ $name }}
-              global_timeout: 1800
+              global_timeout: {{ $workflow.install_timeout | default 1800 }}
               tasks:
 
               - name: "os installation"
@@ -120,7 +120,7 @@ spec:
 
                 - name: "Setup Machine"
                   image: "{{ index $.Values "tinkerbell-object-installer" "tinkerbellMachineInstallerImage" }}"
-                  timeout: 1800
+                  timeout: {{ $workflow.install_timeout | default 1800 }}
                   environment:
                     IMG_URL: "{{ index $workflow "image_url" }}"
                   command:
@@ -130,6 +130,8 @@ spec:
                     info () { echo "[INFO    ] $*"; }
                     crit () { echo "[CRITICAL] $*"; exit 1; }
 
+                    FP_OS_LAYOUT_VERSION=2
+                    FP_OS_DISKS=()
                     {{ if $workflow.custom_installer_pxe_pre_install_cmd }}
                     info "Running custom_installer_pxe_pre_install_cmd"
                     {{- $workflow.custom_installer_pxe_pre_install_cmd | nindent 20 }}
@@ -147,6 +149,7 @@ spec:
                     fi
 
                     {{ if $workflow.wipe_all_disks }}
+                    (( ${#FP_OS_DISKS[@]} == 0 )) || crit "Cannot combine worker OS layout and wipe_all_disks"
                     info "Wiping disks: $DISKS"
                     wipefs -a $(echo "$DISKS" | awk '{print "/dev/" $1}' | tr '\n' ' ')
                     {{- end }}
@@ -155,6 +158,9 @@ spec:
                     curl -sL "$IMG_URL" -o /tmp/image.qcow2
                     [ $? -ne 0 ] && crit "Failed to download image"
 
+                    if (( ${#FP_OS_DISKS[@]} )); then
+                      worker-os install "${FP_OS_DISKS[@]}" || crit "Worker OS installation failed"
+                    else
                     info "Converting QCOW2 image to raw format and streming to disk $DISK"
                     qemu-img convert -p -f qcow2 -O raw /tmp/image.qcow2 "$DISK"
                     [ $? -ne 0 ] && crit "Failed to convert image to raw format"
@@ -211,6 +217,7 @@ spec:
                     mkdir -p /mnt/target
                     mount $PART /mnt/target
 
+                    fi
                     info "Setting up chroot environment"
                     mount -t proc /proc /mnt/target/proc/
                     mount -t sysfs /sys /mnt/target/sys/
@@ -221,6 +228,11 @@ spec:
                     # RUN COMMANDS INSIDE OS #
                     ##########################
 
+                    if (( ${#FP_OS_DISKS[@]} )); then
+                      for path in /mnt/target/{proc,sys,dev,dev/pts,var,boot,boot/efi}; do
+                        mountpoint -q "$path" || crit "Missing mount $path"
+                      done
+                    fi
                     info "Running configuration in chroot"
                     chroot /mnt/target /bin/bash << EOCHROOT
                     info () { echo "[INFO    ][CHROOT] \$*"; }
@@ -365,11 +377,16 @@ spec:
                     chmod +x /custom_first_boot_cmd
 
                     EOCHROOT
+                    [ "$?" -eq 0 ] || (( ${#FP_OS_DISKS[@]} == 0 )) || crit "Worker OS configuration failed"
 
                     {{ if $workflow.custom_installer_pxe_post_install_cmd }}
                     info "Running custom_installer_pxe_post_install_cmd"
                     {{- $workflow.custom_installer_pxe_post_install_cmd | nindent 20 }}
                     {{- end }}
+
+                    if (( ${#FP_OS_DISKS[@]} )); then
+                      worker-os finish "${FP_OS_DISKS[@]}" || crit "Worker boot configuration failed"
+                    fi
 
                 - name: "reboot in 2s"
                   image: ghcr.io/jacobweinstock/waitdaemon:latest

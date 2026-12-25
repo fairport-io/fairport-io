@@ -98,3 +98,8 @@ on incompatible settings. Exercise repeat upgrades and explicit opt-out.
 Packaged tests and real Helm operations against a disposable Kubernetes
 API passed. Two upgrades retained the class UID. External classes were
 unchanged and a mismatched volume group was rejected.
+
+## Agent Plan for named groups
+Use explicit worker partition sizes and the os and data VG names. Only convert tagged data/data with existing release checks. Preserve fp_vm.
+
+Offline image, chart, Go and conversion tests passed. Hardware boot and RAID failover remain unverified.

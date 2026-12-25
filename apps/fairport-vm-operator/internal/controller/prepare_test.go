@@ -81,7 +81,7 @@ func TestWorkerPreparation(t *testing.T) {
 	check("DrainRequired")
 	must(c.Delete(ctx, pod))
 	const release = "abcdef-1234-ABCD-efgh-4567-ijkl-mn8901"
-	lvm.Object["volumeGroups"] = []any{map[string]any{"name": "fp_data", "free": "2Gi", "size": "200Gi"}}
+	lvm.Object["volumeGroups"] = []any{map[string]any{"name": "data", "free": "2Gi", "size": "200Gi"}}
 	must(c.Update(ctx, lvm))
 	check("WaitingForStorageRelease")
 	n.Labels[releaseData] = "true"
