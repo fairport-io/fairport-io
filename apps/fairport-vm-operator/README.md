@@ -153,6 +153,37 @@ For local controller debugging, `./dev.sh run` uses the active kubeconfig and
 requires `POD_NAMESPACE` and `HELPER_IMAGE`.
 Only use an isolated pilot cluster. The process performs real writes.
 
+## Ubuntu 24.04 B300 bootstrap
+
+Use [cloud-init-b300.yaml](examples/cloud-init-b300.yaml) on a fresh amd64
+Ubuntu 24.04 cloud image with all eight B300s, four switch management
+functions and public IPv4 egress. Use a unique key for the default
+`ubuntu` account. Keep the private key outside Kubernetes.
+
+```sh
+set -eo pipefail
+namespace=example-tenant
+ssh-keygen -lf ./guest.pub >&2
+key=$(awk 'NR==1 && $1=="ssh-ed25519" {print $1, $2}' ./guest.pub)
+test -n "$key"
+sed "s|REPLACE_WITH_PUBLIC_KEY|$key|" examples/cloud-init-b300.yaml > user-data.yaml
+kubectl -n "$namespace" create secret generic b300-bootstrap \
+    --from-file=userdata=user-data.yaml --dry-run=client -o yaml |
+  kubectl patch --local -f - --type=merge -p '{"immutable":true}' -o yaml |
+  kubectl create -f -
+```
+
+Reference `b300-bootstrap` in `spec.cloudInit.userDataSecretRef.name`.
+Use a current cloud image with matching headers and extra modules still
+available in the Ubuntu archives. The script tracks the NVIDIA 595 branch
+and installs the open driver, Fabric Manager, NVLSM, Docker and NVIDIA
+Container Toolkit. It checks eight fabric registrations and eight
+visible GPUs inside an isolated container. Allow time for kernel modules
+to build. Inspect `cloud-init status --wait --long` and
+`/var/log/cloud-init-output.log` inside the guest before using it.
+The example does not partition disks, open public ports or register a
+marketplace host.
+
 ## Private guest SSH
 
 Set `spec.access.ssh.enabled: true` as in [the example](examples/vm.yaml).

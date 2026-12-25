@@ -53,3 +53,8 @@ fresh worker still need hardware qualification.
 Pin the patched operator release and verify the default and enabled builds.
 
 Release build and test targets passed.
+
+## Agent Plan for VM frontend isolation
+Pin the VM chart at 0.5.4 and keep operator opt-in unchanged in 1.1.22.
+
+Both chart build and test targets passed.

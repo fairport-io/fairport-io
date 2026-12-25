@@ -108,3 +108,8 @@ Offline image, chart, Go and conversion tests passed. Hardware boot and RAID fai
 Pin the patched operator release and verify the default and enabled builds.
 
 Release build and test targets passed.
+
+## Agent Plan for VM frontend isolation
+Document mandatory private-network isolation and optional site restrictions.
+
+Operator and platform chart builds and tests passed. No RBAC or schema change.

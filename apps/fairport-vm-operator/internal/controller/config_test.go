@@ -173,9 +173,6 @@ func TestWholeNode(t *testing.T) {
 	if _, _, err = resolve(v, profile, tenant); err == nil {
 		t.Fatal("partial allocation accepted")
 	}
-	if a.policy(api.TenantSpec{InternetAccess: true}) == nil {
-		t.Fatal("no site exclusions")
-	}
 }
 
 func TestConfidentialLaunch(t *testing.T) {

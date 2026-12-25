@@ -140,3 +140,26 @@ Test persisted recovery, repeat reconciliation, conflicts and ambiguity.
 
 The regression reproduced PoolConflict before the fix. Go tests, vet, envtest,
 and builds and tests for the app and both charts passed. No live rollout.
+
+## Agent Plan for VM frontend isolation
+Preserve the same-namespace guest allow policy. Add explicit egress denies
+for private networks, other tenants and infrastructure. Make additional site
+exclusions optional. Test default isolation, opt-in internet and upgrade safety.
+
+Unit tests, vet, envtest and all three builds and tests passed. Disposable
+Cilium endpoints verified deny precedence and opt-in egress. An Ubuntu guest
+using the rendered policies reached guest-labelled peers across nodes and
+public HTTPS. Cilium reported drops for management, node, API and cross-tenant
+traffic. This exercised the policies without deploying a new controller.
+
+## Agent Plan for GPU guest bootstrap
+Provide key-only Ubuntu 24.04 B300 cloud-init with matching driver and fabric
+packages, Docker and NVIDIA Container Toolkit. Test inside a disposable guest
+without host edits, marketplace registration or public inbound access.
+
+The guest test exposed a Fabric Manager package startup race and missing
+bridge modules on the next cloud kernel. Install the generic kernel and
+load the drivers before installing Fabric Manager. Verified eight CUDA
+contexts, NV18 topology, container visibility and a repeat bootstrap on
+a disposable guest. The original run needed intervention. No marketplace
+software, credentials or inbound access are included.
