@@ -80,6 +80,14 @@ func TestWorkerPreparation(t *testing.T) {
 	must(c.Create(ctx, pod))
 	check("DrainRequired")
 	must(c.Delete(ctx, pod))
+	const release = "abcdef-1234-ABCD-efgh-4567-ijkl-mn8901"
+	lvm.Object["volumeGroups"] = []any{map[string]any{"name": "fp_data", "free": "2Gi", "size": "200Gi"}}
+	must(c.Update(ctx, lvm))
+	check("WaitingForStorageRelease")
+	n.Labels[releaseData] = "true"
+	check("StorageReleaseBlocked")
+	n.Labels[releaseData] = release
+	must(c.Update(ctx, n))
 	check("ExcludingGPUOperators")
 	for key := range exclusions() {
 		if n.Labels[key] != "false" {
@@ -98,6 +106,9 @@ func TestWorkerPreparation(t *testing.T) {
 	}
 	job := &list.Items[0]
 	spec := job.Spec.Template.Spec
+	if !spec.HostPID || spec.NodeSelector[releaseData] != release || *job.Spec.ActiveDeadlineSeconds < 3600 {
+		t.Fatal("missing explicit storage release")
+	}
 	if !m.IsControlledBy(job, n) || spec.NodeName != n.Name || spec.NodeSelector[enrollment] != "true" || spec.NodeSelector["nvidia.com/gpu.deploy.operands"] != "false" || *spec.AutomountServiceAccountToken || !*spec.Containers[0].SecurityContext.Privileged {
 		t.Fatal("invalid job")
 	}
@@ -108,6 +119,9 @@ func TestWorkerPreparation(t *testing.T) {
 	job.Status.CompletionTime = &end
 	job.Status.Succeeded = 1
 	must(c.Status().Update(ctx, job))
+	check("WaitingForStorageCapacity")
+	lvm.Object["volumeGroups"] = []any{map[string]any{"name": "fp_vm", "free": "150Gi", "size": "200Gi"}}
+	must(c.Update(ctx, lvm))
 	check("VFIORequired")
 	for i := 0; i < 2; i++ {
 		inv.Devices[i].Driver = "vfio-pci"
@@ -129,7 +143,7 @@ func TestWorkerPreparation(t *testing.T) {
 	must(c.Create(ctx, result))
 	check("Prepared")
 	check("Prepared")
-	if n.Labels[qualifiedLabel] != "pool" || n.Labels["keep"] != "yes" || n.Labels[diskGroup] != "6" {
+	if n.Labels[releaseData] != "" || n.Labels[qualifiedLabel] != "pool" || n.Labels["keep"] != "yes" || n.Labels[diskGroup] != "6" {
 		t.Fatal(n.Labels, n.Annotations)
 	}
 	n.Spec.Unschedulable = false
@@ -166,6 +180,9 @@ func TestWorkerPreparation(t *testing.T) {
 	must(c.Create(ctx, lock))
 	lvm.Object["volumeGroups"] = []any{map[string]any{"name": "fp_vm", "free": "2Gi", "size": "200Gi"}}
 	must(c.Update(ctx, lvm))
+	n.Labels[releaseData] = release
+	check("StorageReleaseBlocked")
+	delete(n.Labels, releaseData)
 	n.Status.NodeInfo.BootID = "replacement"
 	if ok, err := a.eligible(n); err != nil || ok {
 		t.Fatal("prior boot allowed", err)
@@ -190,6 +207,9 @@ func TestWorkerPreparation(t *testing.T) {
 	check("PreparingWorker")
 	restore := &batch.Job{}
 	must(c.Get(ctx, client.ObjectKey{Name: preparationID(n), Namespace: r.Namespace}, restore))
+	if restore.Spec.Template.Spec.HostPID || restore.Spec.Template.Spec.NodeSelector[releaseData] != "" {
+		t.Fatal("unexpected release on recovery")
+	}
 	restore.UID = "boot-job"
 	must(c.Update(ctx, restore))
 	restore.Status = job.Status

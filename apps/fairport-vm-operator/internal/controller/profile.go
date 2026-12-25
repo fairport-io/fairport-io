@@ -17,6 +17,10 @@ import (
 )
 
 func capacityGiB(ctx context.Context, c client.Client, node string, reserved bool) (int64, error) {
+	return poolCapacity(ctx, c, node, "fp_vm", reserved)
+}
+
+func poolCapacity(ctx context.Context, c client.Client, node, pool string, total bool) (int64, error) {
 	lvm := &unstructured.Unstructured{}
 	lvm.SetAPIVersion("local.openebs.io/v1alpha1")
 	lvm.SetKind("LVMNode")
@@ -29,7 +33,7 @@ func capacityGiB(ctx context.Context, c client.Client, node string, reserved boo
 	}
 	for _, raw := range groups {
 		group, ok := raw.(map[string]any)
-		if !ok || group["name"] != "fp_vm" {
+		if !ok || group["name"] != pool {
 			continue
 		}
 		if missing, ok := group["missingPvCount"]; ok && missing != int64(0) {
@@ -37,7 +41,7 @@ func capacityGiB(ctx context.Context, c client.Client, node string, reserved boo
 		}
 		// An existing reservation may already own most of the pool.
 		field := "free"
-		if reserved {
+		if total {
 			field = "size"
 		}
 		text, _ := group[field].(string)
@@ -47,7 +51,7 @@ func capacityGiB(ctx context.Context, c client.Client, node string, reserved boo
 		}
 		return q.Value() / gib, nil
 	}
-	return 0, fmt.Errorf("fp_vm unavailable")
+	return 0, fmt.Errorf("%s unavailable", pool)
 }
 
 // Equivalent guest sizes can share a pool. Never break a hardware tie by list order.

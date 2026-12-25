@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,10 @@ import (
 // NodeRestriction protects enrollment from kubelet self-authorization.
 const protected = "fairport.ai.node-restriction.kubernetes.io/"
 const enrollment = protected + "vm-host"
+const releaseData = protected + "release-data"
+
+var lvUUID = regexp.MustCompile("^[a-zA-Z0-9]{6}(-[a-zA-Z0-9]{4}){5}-[a-zA-Z0-9]{6}$")
+
 const recoveryTaint = protected + "recovering"
 const hardware = protected + "hardware"
 const prepared = protected + "prepared"
@@ -192,9 +197,17 @@ func (r *HostReconciler) preparationJob(n *core.Node, name string, devices []dis
 		SecurityContext: &core.SecurityContext{RunAsUser: ptr.To(int64(0)), Privileged: ptr.To(true)},
 		Env:             []core.EnvVar{{Name: "BOOT_ID", Value: n.Status.NodeInfo.BootID}, {Name: "DEVICES", Value: string(data)}, {Name: "APPARMOR_PROFILE", Value: r.AppArmor}},
 		VolumeMounts:    []core.VolumeMount{{Name: "host", MountPath: "/host"}}}
+	deadline := int64(300)
+	release := n.Labels[releaseData]
+	if release != "" {
+		selector[releaseData] = release
+		c.Env = append(c.Env, core.EnvVar{Name: "RELEASE_DATA", Value: release})
+		// Full write and readback of a multi-TiB burn-in LV.
+		deadline = 24 * 60 * 60
+	}
 	return &batch.Job{ObjectMeta: m.ObjectMeta{Name: name, Namespace: r.Namespace, OwnerReferences: []m.OwnerReference{*ref}},
-		Spec: batch.JobSpec{BackoffLimit: ptr.To(int32(0)), ActiveDeadlineSeconds: ptr.To(int64(300)), Template: core.PodTemplateSpec{Spec: core.PodSpec{
-			NodeSelector: selector, NodeName: n.Name, RestartPolicy: core.RestartPolicyNever, AutomountServiceAccountToken: ptr.To(false),
+		Spec: batch.JobSpec{BackoffLimit: ptr.To(int32(0)), ActiveDeadlineSeconds: ptr.To(deadline), Template: core.PodTemplateSpec{Spec: core.PodSpec{
+			HostPID: release != "", NodeSelector: selector, NodeName: n.Name, RestartPolicy: core.RestartPolicyNever, AutomountServiceAccountToken: ptr.To(false),
 			Containers: []core.Container{c}, Volumes: []core.Volume{{Name: "host", VolumeSource: core.VolumeSource{HostPath: &core.HostPathVolumeSource{Path: "/", Type: ptr.To(core.HostPathDirectory)}}}},
 		}}}}
 }
@@ -227,6 +240,11 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 	if err != nil {
 		return "ReservationConflict", err
 	}
+	release := n.Labels[releaseData]
+	if release != "" && (!lvUUID.MatchString(release) || reserved != nil || n.Labels[prepared] != "" ||
+		n.Labels[qualifiedLabel] != "" || !n.Spec.Unschedulable) {
+		return "StorageReleaseBlocked", nil
+	}
 	if reserved != nil && n.Labels[prepared] == "" {
 		return "DrainRequired", nil
 	}
@@ -244,6 +262,16 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		return "ProfilesUnavailable", err
 	}
 	capacity, err := capacityGiB(ctx, r.Client, n.Name, reserved != nil)
+	pendingPool := false
+	if err != nil {
+		total, dataErr := poolCapacity(ctx, r.Client, n.Name, "fp_data", true)
+		if dataErr == nil {
+			if release == "" {
+				return "WaitingForStorageRelease", nil
+			}
+			capacity, pendingPool, err = total, true, nil
+		}
+	}
 	if err != nil {
 		return "StorageUnavailable", err
 	}
@@ -295,7 +323,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		if err != nil {
 			return "JobUnavailable", err
 		}
-		if !m.IsControlledBy(job, n) || job.Spec.Template.Spec.NodeName != n.Name || job.Status.Failed > 0 {
+		if !m.IsControlledBy(job, n) || job.Spec.Template.Spec.NodeName != n.Name || job.Status.Failed > 0 || job.Spec.Template.Spec.NodeSelector[releaseData] != release {
 			return "PreparationFailed", nil
 		}
 		for _, condition := range job.Status.Conditions {
@@ -306,6 +334,9 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		if job.Status.Succeeded != 1 || job.Status.CompletionTime == nil || s.ObservedAt.Before(job.Status.CompletionTime) {
 			return "PreparingWorker", nil
 		}
+	}
+	if pendingPool {
+		return "WaitingForStorageCapacity", nil
 	}
 	for _, d := range devices {
 		if d.Driver != "vfio-pci" {
@@ -367,6 +398,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 			return "InvalidDiskGroup", nil
 		}
 		before := n.DeepCopy()
+		delete(n.Labels, releaseData)
 		n.Labels[prepared] = id
 		n.Labels[hardware] = fingerprint(devices)
 		n.Spec.Taints = slices.DeleteFunc(n.Spec.Taints, ourTaint)
