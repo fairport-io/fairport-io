@@ -25,3 +25,8 @@ Build and test targets passed, including both layout fixtures. Physical boot qua
 Offer the official x86 EFI variant alongside the default files. Check the archive digest, preserve existing cache defaults, and test both rendered modes. Select the variant through individual Tinkerbell Hardware records.
 
 The optional cache validates the upstream release archive and only installs the two named alternate files. The chart build and tests passed with the default and opt-in values. A read-only Tinkerbell agent workflow completed on the alternate x86 EFI build. This does not qualify a destructive installation.
+
+## Agent Plan for heterogeneous hosts
+Cache all three upstream archives through HOOK_OS_RELEASES with verified digests. Preserve public boot defaults and custom release lists. Test rendered filenames and checksums.
+
+Chart build and tests passed. Verified all three archive digests against upstream release metadata. No live deployments.

@@ -148,7 +148,9 @@ See the tinkerbell-tools README for image and recovery requirements.
 
 ### Large x86 EFI hosts
 
-If HookOS logs E820 table overflow and panics while reading firmware setup data, set `os-image-cache.cacheNumaHookOS: true` to also cache the official HookOS v0.11.1 Armbian x86 EFI build. Verify that both files are available from the cache before rebooting. Select this pair in the individual Hardware interface's `netboot` section. Other hosts continue using their existing kernel and initramfs.
+The default `HOOK_OS_RELEASES` list caches the upstream v0.11.1 LTS images for x86 and ARM64 plus the Armbian x86 EFI build. The cache verifies these three archives against their SHA256 digests. Custom release lists still replace the defaults. Hosts without an override continue to use the existing LTS filenames.
+
+To select Armbian for an x86 EFI machine, set the following under its Hardware interface's `netboot` section after verifying both files are available.
 
 ```yaml
 osie:
