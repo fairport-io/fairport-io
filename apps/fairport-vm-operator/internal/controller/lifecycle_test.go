@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	api "github.com/fairport-io/fairport-io/apps/fairport-vm-operator/api/v1alpha1"
 	apps "k8s.io/api/apps/v1"
 	batch "k8s.io/api/batch/v1"
@@ -98,6 +99,7 @@ func TestLifecycle(t *testing.T) {
 	n := &core.Node{ObjectMeta: m.ObjectMeta{Name: "worker", Labels: map[string]string{hostLabel: "worker", "fairport.ai/vm-qualified": "cpu-small", "kubevirt.io/cpumanager": "true"}}}
 	must(c.Create(ctx, n))
 	n.Status = core.NodeStatus{Allocatable: core.ResourceList{"cpu": resource.MustParse("32"), "memory": resource.MustParse("64Gi")}, Conditions: []core.NodeCondition{{Type: core.NodeReady, Status: core.ConditionTrue}}}
+	n.Status.NodeInfo.SystemUUID = "ABCDEF01-2345-6789-ABCD-EF0123456789"
 	must(c.Status().Update(ctx, n))
 	// No node lifecycle controller is running to clear the initial NotReady taint.
 	n.Spec.Taints = nil
@@ -255,6 +257,10 @@ func TestLifecycle(t *testing.T) {
 	if !get(svc) {
 		t.Fatal("missing restored endpoint")
 	}
+	raw := a.claim(true)
+	if !get(raw) {
+		t.Fatal("missing backing claim")
+	}
 	first := a.key()
 	if !get(first) || len(first.Data["passphrase"]) != 32 {
 		t.Fatal("missing key")
@@ -302,6 +308,19 @@ func TestLifecycle(t *testing.T) {
 	if get(first) || !get(second) || bytes.Equal(first.Data["passphrase"], second.Data["passphrase"]) {
 		t.Fatal("expected key rotation")
 	}
+	audit := &core.ConfigMap{ObjectMeta: m.ObjectMeta{Namespace: "ops", Name: "sanitization-abcdef01-2345-6789-abcd-ef0123456789"}}
+	var records []map[string]any
+	if !get(audit) || json.Unmarshal([]byte(audit.Data["history.json"]), &records) != nil || len(records) != 1 || records[0]["keyUID"] != string(first.UID) {
+		t.Fatal(audit.Data)
+	}
+	a.Client, a.ctx = c, ctx
+	version := audit.ResourceVersion
+	must(a.recordWipe(n, raw))
+	if !get(audit) || audit.ResourceVersion != version {
+		t.Fatal("retry rewrote history")
+	}
+	audit.Data["history.json"] = "invalid"
+	must(c.Update(ctx, audit))
 	failWipe = true
 	must(real.Delete(ctx, v))
 	advance("Blocked")
@@ -314,7 +333,19 @@ func TestLifecycle(t *testing.T) {
 	}
 	must(c.Delete(ctx, failed))
 	failWipe = false
+	advance("Blocked")
+	if !strings.Contains(v.Status.Conditions[0].Message, "invalid sanitization history") || !get(lock) || !get(second) || !get(b.claim(true)) {
+		t.Fatal(v.Status)
+	}
+	seed, err := json.Marshal([]map[string]any{{"id": "image-1", "type": "bare-metal", "verified": true}, records[0]})
+	must(err)
+	audit.Data["history.json"] = string(seed)
+	must(c.Update(ctx, audit))
 	advance("Deleted")
+	if !get(audit) || json.Unmarshal([]byte(audit.Data["history.json"]), &records) != nil || len(records) != 2 ||
+		records[0]["keyUID"] != string(second.UID) || records[1]["id"] != "image-1" {
+		t.Fatal(audit.Data)
+	}
 	if get(svc) || get(lock) || get(second) || get(b.claim(true)) {
 		t.Fatal("leaked resources")
 	}

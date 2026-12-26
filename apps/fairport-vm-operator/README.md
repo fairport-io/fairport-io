@@ -216,3 +216,22 @@ GPU isolation checks and matching resource requests and limits still apply.
 Existing VM pools use fp_vm. For a trusted worker with a dedicated data
 burn-in volume see [one-way release after burn-in](../../charts/fairport-vm-operator/README.md#release-a-burn-in-worker).
 The protected VM host label alone never authorizes wiping the volume.
+
+### Disk sanitization history
+
+After the wipe Job overwrites and reads back the entire backing LV, the operator
+records the result before releasing the claim, key or reservation. Each physical
+host needs a unique, stable Kubernetes SystemUUID. An invalid UUID, malformed
+history or failed write blocks cleanup. Repair the cause and let reconciliation retry.
+
+In the operator namespace, `sanitization-<lowercase-system-uuid>` holds the two
+latest verified events in `data["history.json"]`, newest first, shared with
+compatible bare-metal installers. A disk ID is recorded once across retries.
+The record covers logical overwrite verification only. It does not certify
+physical media, backups or subsequent key deletion. Admins can modify or
+delete these ConfigMaps. Restrict access to the operator namespace.
+
+```sh
+kubectl -n fp-vm-system get cm -l fairport.ai/sanitization=true -o json |
+  jq '.items[] | {name: .metadata.name, history: (.data["history.json"] | fromjson)}'
+```
