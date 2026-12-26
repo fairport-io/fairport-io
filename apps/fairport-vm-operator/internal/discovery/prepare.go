@@ -70,6 +70,13 @@ func Prepare() error {
 		return err
 	}
 	if len(want) > 0 {
+		// The host starts monitoring again at boot, even on a cordoned worker.
+		stop := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--root", "--wd",
+			"--", "bash", "-euc", stopGPUServices)
+		stop.Stdout, stop.Stderr = os.Stdout, os.Stderr
+		if err := stop.Run(); err != nil {
+			return fmt.Errorf("stop GPU services: %w", err)
+		}
 		if err := host(`
   modprobe vfio-pci
   command -v fuser >/dev/null
@@ -108,8 +115,8 @@ func Prepare() error {
 		return fmt.Errorf("invalid disk group")
 	}
 	if release := os.Getenv("RELEASE_DATA"); release != "" {
-		// A chroot alone would unmount only in the pod namespace.
-		cmd := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--root", "--wd",
+		// Host udev signals LVM through System V IPC in the host namespace.
+		cmd := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--ipc", "--root", "--wd",
 			"--", "python3", "-I", "-c", releaseStorage, release)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
@@ -121,6 +128,20 @@ func Prepare() error {
 	}
 	return os.WriteFile("/dev/termination-log", []byte(fields[2]), 0600)
 }
+
+const stopGPUServices = `
+ if compgen -G '/sys/bus/pci/drivers/nvidia/????:??:??.?' >/dev/null; then
+   processes=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)
+   if test -n "$processes"; then echo 'GPU compute still active' >&2; exit 1; fi
+ fi
+ for service in nvidia-dcgm nvidia-fabricmanager nvidia-persistenced; do
+   state=$(systemctl show -p ActiveState --value "$service")
+   case "$state" in
+     inactive|failed) continue ;;
+   esac
+   systemctl stop "$service"
+ done
+`
 
 const loadProfile = `
  tmp=$(mktemp)

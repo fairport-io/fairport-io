@@ -15,3 +15,10 @@ No live disks or firmware tested. Require a disposable UEFI boot test before rol
 Use explicit worker partition sizes and the os and data VG names. Only convert tagged data/data with existing release checks. Preserve fp_vm.
 
 Offline image, chart, Go and conversion tests passed. Hardware boot and RAID failover remain unverified.
+
+## Agent Plan for automated reimage
+Use udev on the live installer, derive dracut identifiers from the installed
+arrays, validate mirrored EFI and allow background initial synchronization.
+Exercise the actual boot path on a disposable worker and test refusal paths.
+
+Build and test targets passed, including both layout fixtures. Physical boot qualification is pending.

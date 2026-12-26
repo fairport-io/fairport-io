@@ -88,6 +88,14 @@ func TestWorkerPreparation(t *testing.T) {
 	check("StorageReleaseBlocked")
 	n.Labels[releaseData] = release
 	must(c.Update(ctx, n))
+	consumer := &core.Pod{ObjectMeta: m.ObjectMeta{Name: "monitor", Namespace: "gpu", OwnerReferences: []m.OwnerReference{{Controller: ptr.To(true), APIVersion: "apps/v1", Kind: "DaemonSet", Name: "nvidia-dcgm-exporter-dra"}}}, Spec: core.PodSpec{NodeName: n.Name, ResourceClaims: []core.PodResourceClaim{{Name: "gpu"}}}}
+	must(c.Create(ctx, consumer))
+	check("ExcludingGPUOperators")
+	if n.Labels["nvidia.com/gpu.deploy.dra-driver"] != "" || n.Labels["nvidia.com/gpu.deploy.dcgm-exporter-dra"] != "false" {
+		t.Fatal("driver removed before monitoring claim released")
+	}
+	check("DrainRequired")
+	must(c.Delete(ctx, consumer))
 	check("ExcludingGPUOperators")
 	for key := range exclusions() {
 		if n.Labels[key] != "false" {

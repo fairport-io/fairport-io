@@ -90,3 +90,32 @@ func TestLoadProfile(t *testing.T) {
 	}
 	run("approved", false)
 }
+
+func TestStopGPUServices(t *testing.T) {
+	script := `
+compgen() { return 0; }
+nvidia-smi() { echo "$pids"; }
+systemctl() {
+    case "$1" in
+        show) case "$5" in
+            nvidia-fabricmanager) echo activating ;;
+            nvidia-persistenced) echo inactive ;;
+            *) echo active ;;
+        esac ;;
+        stop) echo "$2" ;;
+        *) exit 1 ;;
+    esac
+}
+` + stopGPUServices
+	for _, pids := range []string{"", "14"} {
+		cmd := exec.Command("bash", "-euc", script)
+		cmd.Env = []string{"pids=" + pids}
+		out, err := cmd.Output()
+		if pids == "" && (err != nil || string(out) != "nvidia-dcgm\nnvidia-fabricmanager\n") {
+			t.Fatalf("unexpected host services %q, %v", out, err)
+		}
+		if pids != "" && (err == nil || len(out) > 0) {
+			t.Fatal("stopped host services with active compute")
+		}
+	}
+}

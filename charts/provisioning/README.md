@@ -145,3 +145,15 @@ remaining extents in the os VG assigned to /var, use
 `export FP_EFI_MIB=1024 FP_BOOT_MIB=3072 FP_ROOT_MIB=102400 FP_VAR_PERCENT=95`. The post-install hook must provide
 lvm2, mdadm, GRUB and initramfs tools in the target before finalization.
 See the tinkerbell-tools README for image and recovery requirements.
+
+### Large x86 EFI hosts
+
+The default `HOOK_OS_RELEASES` list caches the upstream v0.11.1 LTS images for x86 and ARM64 plus the Armbian x86 EFI build. The cache verifies these three archives against their SHA256 digests. Custom release lists still replace the defaults. Hosts without an override continue to use the existing LTS filenames.
+
+To select Armbian for an x86 EFI machine, set the following under its Hardware interface's `netboot` section after verifying both files are available.
+
+```yaml
+osie:
+  kernel: vmlinuz-armbian-uefi-x86-edge
+  initrd: initramfs-armbian-uefi-x86-edge
+```

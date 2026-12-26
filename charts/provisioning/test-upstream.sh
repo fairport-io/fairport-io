@@ -22,6 +22,12 @@ if grep -Eq '^  name: (hookos|osie)$' "$test_dir/default.yaml"; then
     exit 1
 fi
 
+for variant in latest-lts-aarch64 latest-lts-x86_64 armbian-uefi-x86-edge; do
+    grep 'HOOK_OS_RELEASES' "$test_dir/default.yaml" | grep -q "hook_$variant.tar.gz"
+    grep -Eq "hook_$variant.tar.gz[)] SHA=[a-f0-9]{64} ;;" "$test_dir/default.yaml"
+done
+grep -q 'sha256sum -c -' "$test_dir/default.yaml"
+
 cat > "$test_dir/values.yaml" <<'EOF'
 workflows:
 - name: zzz-default

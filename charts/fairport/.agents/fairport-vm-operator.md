@@ -58,3 +58,8 @@ Release build and test targets passed.
 Pin the VM chart at 0.5.4 and keep operator opt-in unchanged in 1.1.22.
 
 Both chart build and test targets passed.
+
+## Agent Plan for worker handoff
+Pin the operator with ordered monitoring exclusions and host IPC for storage release. Verify both charts.
+
+Go tests, vet, envtest, storage fixtures, and app and chart builds passed. Physical handoff remains unverified.

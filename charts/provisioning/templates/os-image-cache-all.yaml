@@ -48,14 +48,25 @@ spec:
 
           cd ${LOCAL_CACHE_DIR}
 
-          for RELEASE in $(echo $HOOK_OS_RELEASES); do
-              ARCHIVE=$(basename $RELEASE)
+          for RELEASE in $HOOK_OS_RELEASES; do
+              ARCHIVE=$(basename "$RELEASE")
+              case "$RELEASE" in
+                  https://github.com/tinkerbell/hook/releases/download/v0.11.1/hook_latest-lts-aarch64.tar.gz) SHA=94ed09502f8934da288edd0a8028192ae2153492012b56dc83adf85b3e3012de ;;
+                  https://github.com/tinkerbell/hook/releases/download/v0.11.1/hook_latest-lts-x86_64.tar.gz) SHA=51f2800d1be5dcd6a000f1bfd2bb424a13a019a70aaaeebbfeb4399f5ea425b7 ;;
+                  https://github.com/tinkerbell/hook/releases/download/v0.11.1/hook_armbian-uefi-x86-edge.tar.gz) SHA=0a11cf3aa249093fc750ea4de930b881d90a4d0345ba1f3175a035ff9a672f9b ;;
+                  *) SHA="" ;;
+              esac
               info "Download $ARCHIVE"
-              curl -s -z $ARCHIVE -L -o $ARCHIVE $RELEASE
-              [ $? -ne 0 ] && warn "Failed to cache $ARCHIVE"
-              info "Extract $ARCHIVE"
-              tar -xzf $ARCHIVE
-              [ $? -ne 0 ] && warn "Failed to extract $ARCHIVE"
+              if ! curl -fsSL --retry 3 --max-time 300 -z "$ARCHIVE" -o "$ARCHIVE" "$RELEASE"; then
+                  warn "Download failed for $ARCHIVE"
+                  [ -n "$SHA" ] || continue
+              fi
+              if [ -n "$SHA" ] && ! echo "$SHA  $ARCHIVE" | sha256sum -c -; then
+                  warn "Invalid $ARCHIVE"
+                  rm -f -- "$ARCHIVE"
+                  continue
+              fi
+              tar -xzf "$ARCHIVE" || warn "Failed to extract $ARCHIVE"
           done
 
           for F in $(ls | egrep "^(dtbs|initramfs|vmlinuz)-latest-lts-"); do

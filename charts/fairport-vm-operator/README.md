@@ -91,8 +91,11 @@ exists, set the VMProfile annotation `compute.fairport.ai/gpu-selector` to the
 GPU selector from the inventory or use a stable hardware node selector.
 
 The scanner remains read-only. The manager checks reservations and pods,
-applies GPU Operator and DRA exclusions on accelerator workers, then starts
+removes the DRA monitoring consumers before excluding their driver, then starts
 one privileged Job with host root mounted and no service account token.
+On GPU workers the Job refuses active NVIDIA compute processes and stops
+host DCGM, Fabric Manager and Persistence services if running. It leaves
+their boot enablement unchanged. Restart them when returning to host use.
 It checks the boot ID, installs the packaged AppArmor profile, refuses
 conflicting files, checks for busy devices and rechecks PCI topology before
 binding by address. Only unbound devices, existing VFIO, NVIDIA GPUs and
