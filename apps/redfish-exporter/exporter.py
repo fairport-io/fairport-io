@@ -41,7 +41,7 @@ class BMC:
         if remaining <= 0:
             raise StopScrape
         conn = self.conn
-        conn.timeout = min(remaining, 20)
+        conn.timeout = min(remaining, 29)
         if not conn.sock:
             conn.connect()
             if self.pin and hashlib.sha256(conn.sock.getpeercert(True)).hexdigest() != self.pin:
