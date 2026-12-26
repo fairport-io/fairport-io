@@ -135,9 +135,11 @@ const stopGPUServices = `
    if test -n "$processes"; then echo 'GPU compute still active' >&2; exit 1; fi
  fi
  for service in nvidia-dcgm nvidia-fabricmanager nvidia-persistenced; do
-   if systemctl is-active --quiet "$service"; then
-     systemctl stop "$service"
-   fi
+   state=$(systemctl show -p ActiveState --value "$service")
+   case "$state" in
+     inactive|failed) continue ;;
+   esac
+   systemctl stop "$service"
  done
 `
 

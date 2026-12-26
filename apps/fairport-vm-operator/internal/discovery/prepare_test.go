@@ -97,7 +97,11 @@ compgen() { return 0; }
 nvidia-smi() { echo "$pids"; }
 systemctl() {
     case "$1" in
-        is-active) test "$3" != nvidia-fabricmanager ;;
+        show) case "$5" in
+            nvidia-fabricmanager) echo activating ;;
+            nvidia-persistenced) echo inactive ;;
+            *) echo active ;;
+        esac ;;
         stop) echo "$2" ;;
         *) exit 1 ;;
     esac
@@ -107,7 +111,7 @@ systemctl() {
 		cmd := exec.Command("bash", "-euc", script)
 		cmd.Env = []string{"pids=" + pids}
 		out, err := cmd.Output()
-		if pids == "" && (err != nil || string(out) != "nvidia-dcgm\nnvidia-persistenced\n") {
+		if pids == "" && (err != nil || string(out) != "nvidia-dcgm\nnvidia-fabricmanager\n") {
 			t.Fatalf("unexpected host services %q, %v", out, err)
 		}
 		if pids != "" && (err == nil || len(out) > 0) {
