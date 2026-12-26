@@ -22,6 +22,11 @@ if grep -Eq '^  name: (hookos|osie)$' "$test_dir/default.yaml"; then
     exit 1
 fi
 
+! grep -q 'hook_armbian-uefi-x86-edge' "$test_dir/default.yaml" || exit 1
+helm template provisioning "$chart_dir" --set os-image-cache.cacheNumaHookOS=true > "$test_dir/numa.yaml"
+grep -q 'hook_armbian-uefi-x86-edge.tar.gz' "$test_dir/numa.yaml"
+grep -q 'sha256sum -c -' "$test_dir/numa.yaml"
+
 cat > "$test_dir/values.yaml" <<'EOF'
 workflows:
 - name: zzz-default

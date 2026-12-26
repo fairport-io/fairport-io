@@ -145,3 +145,13 @@ remaining extents in the os VG assigned to /var, use
 `export FP_EFI_MIB=1024 FP_BOOT_MIB=3072 FP_ROOT_MIB=102400 FP_VAR_PERCENT=95`. The post-install hook must provide
 lvm2, mdadm, GRUB and initramfs tools in the target before finalization.
 See the tinkerbell-tools README for image and recovery requirements.
+
+### Large x86 EFI hosts
+
+If HookOS logs E820 table overflow and panics while reading firmware setup data, set `os-image-cache.cacheNumaHookOS: true` to also cache the official HookOS v0.11.1 Armbian x86 EFI build. Verify that both files are available from the cache before rebooting. Select this pair in the individual Hardware interface's `netboot` section. Other hosts continue using their existing kernel and initramfs.
+
+```yaml
+osie:
+  kernel: vmlinuz-armbian-uefi-x86-edge
+  initrd: initramfs-armbian-uefi-x86-edge
+```
