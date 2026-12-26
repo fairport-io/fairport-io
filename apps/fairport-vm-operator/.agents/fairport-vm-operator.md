@@ -169,3 +169,10 @@ Ensure host LVM and udev share IPC. Order DRA consumer and driver exclusions
 without disturbing busy workers. Test eligibility and retries.
 
 Go tests, vet, envtest, storage fixtures, and app and chart builds passed. Physical handoff remains unverified.
+
+## Agent Plan for recovery after boot
+Stop only known host monitoring, fabric and persistence services on a drained
+GPU worker before VFIO. Fail if compute is active. Preserve the device busy
+check and service enablement policy. Exercise with mocked host tools.
+
+Mocked monitoring, compute refusal, Go tests, vet, integration and container tests passed. Hardware test pending.
