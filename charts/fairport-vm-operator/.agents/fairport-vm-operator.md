@@ -118,3 +118,8 @@ Operator and platform chart builds and tests passed. No RBAC or schema change.
 Pin the operator with ordered monitoring exclusions and host IPC for storage release. Verify both charts.
 
 Go tests, vet, envtest, storage fixtures, and app and chart builds passed. Physical handoff remains unverified.
+
+## Agent Plan for bounded sanitization history
+Record verified LV wipes before storage release. Test retry, retention and failure behavior and scope ConfigMap writes to the operator namespace.
+
+Operator unit tests, vet, envtest lifecycle and both chart builds and tests passed. No live storage was touched.

@@ -127,6 +127,9 @@ rules:
     resources: [pods/log]
     verbs: [get]
 {{- end }}
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create, update]
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
     verbs: [get, create, update]

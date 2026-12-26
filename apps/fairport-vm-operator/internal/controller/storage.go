@@ -284,6 +284,9 @@ func (a *run) destroy() error {
 		if err := a.job("wipe"); err != nil {
 			return err
 		}
+		if err := a.recordWipe(n, raw); err != nil {
+			return err
+		}
 		s.DiskStage = "Wiped"
 		return pending
 	}

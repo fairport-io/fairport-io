@@ -19,3 +19,4 @@ Verify identities and sanitize used media separately. Unsigned data can be lost.
 A failed partial install needs inspection before retrying. EFI files are copied
 to both disks at install time. Keep the secondary ESP in sync after bootloader
 updates and test the firmware fallback path before relying on redundancy.
+The image includes nvme-cli for explicit maintenance actions. The default installer never invokes NVMe sanitize.

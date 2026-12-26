@@ -22,3 +22,8 @@ arrays, validate mirrored EFI and allow background initial synchronization.
 Exercise the actual boot path on a disposable worker and test refusal paths.
 
 Build and test targets passed, including both layout fixtures. Physical boot qualification is pending.
+
+## Agent Plan for media sanitization
+Bundle nvme-cli for explicit guard actions. Verify the executable in the image without accessing any hardware.
+
+Tools build, nvme version and installer fixtures passed. No physical hardware was exercised.

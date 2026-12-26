@@ -176,3 +176,8 @@ GPU worker before VFIO. Fail if compute is active. Preserve the device busy
 check and service enablement policy. Exercise with mocked host tools.
 
 Mocked monitoring, compute refusal, Go tests, vet, integration and container tests passed. Hardware test pending.
+
+## Agent Plan for bounded sanitization history
+Record verified LV wipes before storage release. Test retry, retention and failure behavior and scope ConfigMap writes to the operator namespace.
+
+Operator unit tests, vet, envtest lifecycle and both chart builds and tests passed. No live storage was touched.
