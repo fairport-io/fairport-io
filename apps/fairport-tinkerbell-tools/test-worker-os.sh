@@ -1,6 +1,10 @@
 #!/bin/bash
 source "${1:-./worker-os}"
 # No external disk utilities may run in this fixture.
+args=$(boot_args /dev/stdin <<<"ARRAY /dev/md/fpboot UUID=aaaaaaaa:bbbbbbbb:cccccccc:dddddddd
+ARRAY /dev/md/fpos UUID=11111111:22222222:33333333:44444444")
+[[ $args == *rd.lvm.lv=os/root*rd.lvm.lv=os/var*rd.md.uuid=aaaaaaaa*rd.md.uuid=11111111* ]]
+if (boot_args /dev/stdin <<<"ARRAY /dev/md/fpos UUID=malformed"); then exit 1; fi
 PATH=/nonexistent
 block() { return 0; }
 readlink() { echo "/dev/${2##*/}"; }

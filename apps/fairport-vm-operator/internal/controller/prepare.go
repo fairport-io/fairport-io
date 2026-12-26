@@ -112,7 +112,15 @@ func (r *HostReconciler) reservation(ctx context.Context, n *core.Node) (*api.Fa
 	return v, nil
 }
 
-func (r *HostReconciler) idle(ctx context.Context, n *core.Node, reserved *api.FairportVM, waitGPU bool) error {
+type idleCheck int
+
+const (
+	removingDRAConsumers idleCheck = iota
+	excludingDrivers
+	preparingGPU
+)
+
+func (r *HostReconciler) idle(ctx context.Context, n *core.Node, reserved *api.FairportVM, check idleCheck) error {
 	if !n.Spec.Unschedulable && !recovering(n) {
 		return fmt.Errorf("cordon and drain the worker first")
 	}
@@ -140,7 +148,11 @@ func (r *HostReconciler) idle(ctx context.Context, n *core.Node, reserved *api.F
 			}
 			return fmt.Errorf("unverified disk helper")
 		}
-		if waitGPU && parent != nil && parent.Kind == "DaemonSet" && gpuOperand(parent.Name) {
+		if check == removingDRAConsumers && parent != nil && parent.Kind == "DaemonSet" && parent.APIVersion == "apps/v1" &&
+			(parent.Name == "nvidia-dcgm-exporter-dra" || parent.Name == "nvidia-dcgm-dra" || parent.Name == "nvidia-dra-validator") {
+			continue
+		}
+		if check == preparingGPU && parent != nil && parent.Kind == "DaemonSet" && gpuOperand(parent.Name) {
 			return fmt.Errorf("waiting for accelerator daemon %s", parent.Name)
 		}
 		if parent == nil || parent.Kind != "DaemonSet" || parent.APIVersion != "apps/v1" || len(p.Spec.ResourceClaims) > 0 {
@@ -294,17 +306,26 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 			return "Recovering", r.Patch(ctx, n, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
 		}
 	}
-	labels := map[string]string{}
+	readyCheck := excludingDrivers
 	if len(devices) > 0 {
-		labels = exclusions()
-	}
-	for key, value := range labels {
-		if n.Labels[key] != value {
-			if err := r.idle(ctx, n, reserved, false); err != nil {
+		readyCheck = preparingGPU
+		// Keep the DRA driver available until kubelet releases the monitoring claims.
+		for _, check := range []idleCheck{removingDRAConsumers, excludingDrivers} {
+			changes := exclusions()
+			for key, value := range changes {
+				consumer := strings.HasSuffix(key, "-dra") || strings.HasSuffix(key, ".dra-validator")
+				if (check == removingDRAConsumers) != consumer || n.Labels[key] == value {
+					delete(changes, key)
+				}
+			}
+			if len(changes) == 0 {
+				continue
+			}
+			if err := r.idle(ctx, n, reserved, check); err != nil {
 				return "DrainRequired", err
 			}
 			before := n.DeepCopy()
-			for key, value := range labels {
+			for key, value := range changes {
 				n.Labels[key] = value
 			}
 			return "ExcludingGPUOperators", r.Patch(ctx, n, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{}))
@@ -315,7 +336,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 	if !done {
 		err = r.Get(ctx, client.ObjectKey{Namespace: r.Namespace, Name: id}, job)
 		if kerr.IsNotFound(err) {
-			if err := r.idle(ctx, n, reserved, len(devices) > 0); err != nil {
+			if err := r.idle(ctx, n, reserved, readyCheck); err != nil {
 				return "DrainRequired", err
 			}
 			return "PreparingWorker", r.Create(ctx, r.preparationJob(n, id, devices))
@@ -344,7 +365,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		}
 	}
 	if len(add) > 0 {
-		if err := r.idle(ctx, n, reserved, len(devices) > 0); err != nil {
+		if err := r.idle(ctx, n, reserved, readyCheck); err != nil {
 			return "DrainRequired", err
 		}
 		before := k.DeepCopy()
@@ -381,7 +402,7 @@ func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostS
 		}
 		return "", nil
 	}
-	if err := r.idle(ctx, n, reserved, len(devices) > 0); err != nil {
+	if err := r.idle(ctx, n, reserved, readyCheck); err != nil {
 		return "DrainRequired", err
 	}
 	var pods core.PodList

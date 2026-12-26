@@ -163,3 +163,9 @@ load the drivers before installing Fabric Manager. Verified eight CUDA
 contexts, NV18 topology, container visibility and a repeat bootstrap on
 a disposable guest. The original run needed intervention. No marketplace
 software, credentials or inbound access are included.
+
+## Agent Plan for worker handoff
+Ensure host LVM and udev share IPC. Order DRA consumer and driver exclusions
+without disturbing busy workers. Test eligibility and retries.
+
+Go tests, vet, envtest, storage fixtures, and app and chart builds passed. Physical handoff remains unverified.

@@ -108,8 +108,8 @@ func Prepare() error {
 		return fmt.Errorf("invalid disk group")
 	}
 	if release := os.Getenv("RELEASE_DATA"); release != "" {
-		// A chroot alone would unmount only in the pod namespace.
-		cmd := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--root", "--wd",
+		// Host udev signals LVM through System V IPC in the host namespace.
+		cmd := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--ipc", "--root", "--wd",
 			"--", "python3", "-I", "-c", releaseStorage, release)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {

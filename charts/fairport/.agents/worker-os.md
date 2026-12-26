@@ -15,3 +15,8 @@ No live disks or firmware tested. Require a disposable UEFI boot test before rol
 Use explicit worker partition sizes and the os and data VG names. Only convert tagged data/data with existing release checks. Preserve fp_vm.
 
 Offline image, chart, Go and conversion tests passed. Hardware boot and RAID failover remain unverified.
+
+## Agent Plan for mirrored workers
+Pin the updated worker installer and test the chart release. Preserve cache and legacy installer defaults.
+
+Build and test targets passed, including both layout fixtures. Physical boot qualification is pending.

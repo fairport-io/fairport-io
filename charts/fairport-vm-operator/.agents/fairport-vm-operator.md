@@ -113,3 +113,8 @@ Release build and test targets passed.
 Document mandatory private-network isolation and optional site restrictions.
 
 Operator and platform chart builds and tests passed. No RBAC or schema change.
+
+## Agent Plan for worker handoff
+Pin the operator with ordered monitoring exclusions and host IPC for storage release. Verify both charts.
+
+Go tests, vet, envtest, storage fixtures, and app and chart builds passed. Physical handoff remains unverified.

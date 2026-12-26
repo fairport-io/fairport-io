@@ -67,8 +67,10 @@ partition() {
     mdadm --create "$pv" --name=fpos --level=1 --metadata=1.2 --raid-devices=2 --run "${pvs[@]}"
   fi
   vgcreate --physicalextentsize 4m os "$pv"
-  lvcreate --noudevsync -L "${FP_ROOT_MIB}M" -n root os
-  lvcreate --noudevsync -l "${FP_VAR_PERCENT}%FREE" -n var os
+  local flags=()
+  if [[ ! -S /run/udev/control ]]; then flags+=(--noudevsync); fi
+  lvcreate "${flags[@]}" -L "${FP_ROOT_MIB}M" -n root os
+  lvcreate "${flags[@]}" -l "${FP_VAR_PERCENT}%FREE" -n var os
 }
 
 source_image() {
@@ -137,16 +139,34 @@ EOF
   fi
 }
 
+boot_args() {
+  local id args='rd.lvm.lv=os/root rd.lvm.lv=os/var rd.retry=90'
+  while read -r id; do
+    [[ $id =~ ^[[:xdigit:]]{8}(:[[:xdigit:]]{8}){3}$ ]] || fail "Invalid array UUID"
+    args+=" rd.md.uuid=$id"
+  done < <(awk '/^ARRAY / {for (i=1; i<=NF; i++) if ($i ~ /^UUID=/) print substr($i,6)}' "$1")
+  [[ $args == *rd.md.uuid=* ]] || fail "Missing array UUID"
+  printf 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX %s"\n' "$args"
+}
+
 finish() {
   local boot_uuid root_uuid image kernel esp tmp
   boot_uuid=$(uuid "$(findmnt -n -o SOURCE -M "$target/boot")")
   root_uuid=$(uuid /dev/os/root)
   [[ -n $boot_uuid && $(chroot "$target" grub-probe --target=fs_uuid /boot) == "$boot_uuid" ]]
   if (( $# == 2 )); then
+    local conf=$target/etc/mdadm/mdadm.conf
+    grep -q '^MAILADDR ' "$conf" || echo 'MAILADDR root' >>"$conf"
+    mkdir -p "$target/etc/default/grub.d"
+    boot_args "$conf" > "$target/etc/default/grub.d/99-worker.cfg"
     for array in /dev/md/fpboot /dev/md/fpos; do
-      mdadm --wait "$array" || [[ $? == 1 ]]
+      if [[ ${FP_BACKGROUND_RAID:-0} != 1 ]]; then
+        mdadm --wait "$array" || [[ $? == 1 ]]
+      fi
       mdadm --detail --test "$array" >/dev/null
-      [[ $(cat "/sys/class/block/$(basename "$(readlink -e "$array")")/md/degraded") == 0 ]]
+      local state=/sys/class/block/$(basename "$(readlink -e "$array")")/md
+      [[ $(cat "$state/degraded") == 0 ]]
+      [[ $(cat "$state/sync_action") =~ ^(idle|resync)$ ]] || fail "Unexpected RAID operation"
     done
   fi
   if [[ -x $target/usr/bin/dracut ]]; then
