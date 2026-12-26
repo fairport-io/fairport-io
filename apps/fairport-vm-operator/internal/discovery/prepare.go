@@ -71,7 +71,7 @@ func Prepare() error {
 	}
 	if len(want) > 0 {
 		// The host starts monitoring again at boot, even on a cordoned worker.
-		stop := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--pid", "--root", "--wd",
+		stop := exec.Command("chroot", "/host", "nsenter", "--target", "1", "--mount", "--root", "--wd",
 			"--", "bash", "-euc", stopGPUServices)
 		stop.Stdout, stop.Stderr = os.Stdout, os.Stderr
 		if err := stop.Run(); err != nil {
