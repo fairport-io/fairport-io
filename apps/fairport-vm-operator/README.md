@@ -122,8 +122,14 @@ and wait for Stopped. Increment `spec.reimageGeneration` once and wait for the
 new disk to reach Stopped. This destroys data and rotates the key. A new image or
 bootstrap Secret requires a planned reimage. Keep profiles versioned and stable.
 
-Deleting the FairportVM permanently wipes the logical LV, verifies readback,
-then deletes storage and key and releases the reservation. A failed wipe blocks
+Deletion and reimage verify the original immutable Secret, LUKS2 UUID and
+passphrase after closing the mapping. The operator erases all keyslots,
+overwrites and verifies the reserved first GiB, then confirms the old
+passphrase cannot open the disk. It deletes the Secret before releasing the
+backing claim. The encrypted payload remains. A saved header and matching
+passphrase could restore access. Protect backups and etcd snapshots.
+Incomplete imports and full wipes already in progress retain full overwrite
+and readback. A failed wipe blocks
 deletion. Investigate the named Job and underlying device before retrying a
 failed Job. Never delete a finalizer, key, namespace, PVC or node to bypass
 cleanup. Never remove a live import or format Job. Keep the tenant binding
@@ -219,7 +225,7 @@ The protected VM host label alone never authorizes wiping the volume.
 
 ### Disk sanitization history
 
-After the wipe Job overwrites and reads back the entire backing LV, the operator
+After the cleanup Job verifies header erasure or a full overwrite, the operator
 records the result before releasing the claim, key or reservation. Each physical
 host needs a unique, stable Kubernetes SystemUUID. An invalid UUID, malformed
 history or failed write blocks cleanup. Repair the cause and let reconciliation retry.
@@ -227,7 +233,7 @@ history or failed write blocks cleanup. Repair the cause and let reconciliation 
 In the operator namespace, `sanitization-<lowercase-system-uuid>` holds the two
 latest verified events in `data["history.json"]`, newest first, shared with
 compatible bare-metal installers. A disk ID is recorded once across retries.
-The record covers logical overwrite verification only. It does not certify
+The method distinguishes `luks2-header-erase-verify` from `luks2-overwrite-verify`. It does not certify
 physical media, backups or subsequent key deletion. Admins can modify or
 delete these ConfigMaps. Restrict access to the operator namespace.
 

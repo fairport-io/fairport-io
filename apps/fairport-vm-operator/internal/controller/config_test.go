@@ -57,7 +57,7 @@ func TestDefaults(t *testing.T) {
 	if guest.NodeSelector[hostLabel] != "worker" || len(guest.Affinity.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution) != 1 || guest.Volumes[0].PersistentVolumeClaim.ClaimName != "fp-disk" {
 		t.Fatal(guest)
 	}
-	for _, action := range []string{"format", "open", "import", "resize", "close", "wipe"} {
+	for _, action := range []string{"format", "open", "import", "resize", "close", "wipe", "erase"} {
 		pod := a.pod(action).Spec
 		key := false
 		for _, volume := range pod.Volumes {
@@ -65,7 +65,7 @@ func TestDefaults(t *testing.T) {
 				key = true
 			}
 		}
-		if key != (action == "format" || action == "open") || *pod.AutomountServiceAccountToken {
+		if key != (action == "format" || action == "open" || action == "erase") || *pod.AutomountServiceAccountToken {
 			t.Fatal(action)
 		}
 		if action == "import" || action == "resize" {
