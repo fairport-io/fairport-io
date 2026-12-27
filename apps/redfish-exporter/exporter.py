@@ -5,11 +5,12 @@ import http.client
 import json
 import logging
 import math
+import random
 import re
 import ssl
 import threading
 import time
-from concurrent.futures import Future, wait
+from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -228,7 +229,21 @@ def collect_ports(adapters, fetch, emit, limit):
     return complete
 
 
-def collect(config, server, get):
+@dataclass
+class Snapshot:
+    samples: dict
+    up: bool
+    complete: bool
+    readings: dict
+    updated: float = 0
+    last_success: float = 0
+    stopped: bool = False
+
+    def fresh(self, group, now):
+        return now - self.updated < 2 * INTERVALS[group]
+
+
+def collect(config, server, get, resources, previous):
     target = config["targets"][server]
     samples = {}
     cache = {}
@@ -242,7 +257,10 @@ def collect(config, server, get):
 
     def fetch(path):
         if path not in cache:
-            cache[path] = get(path)
+            try:
+                cache[path] = get(path)
+            except TimeoutError as exc:
+                raise StopScrape from exc
         return cache[path]
 
     def properties(doc, path, spec, **labels):
@@ -274,7 +292,7 @@ def collect(config, server, get):
                 target["_detected"] = detect_profile(server, profiles, fetch, profile)
             profile, system = target["_detected"]
             paths = dict(profiles[profile], system=system)
-        for name, spec in config["resources"].items():
+        for name, spec in resources.items():
             if not spec.get("enabled", True) or profile not in spec.get("profiles", [profile]):
                 continue
             path = spec.get("paths", {}).get(profile, spec["path"]).format(**paths)
@@ -327,7 +345,8 @@ def collect(config, server, get):
                     labels[key] = value
             for suffix, column in (("Temp", "Core °C"), ("Mem_Temp", "Memory °C"),
                                    ("Tlimit_Temp", "Tlimit °C"), ("Lanes", "PCIe lanes")):
-                value = readings.get(device + "_" + suffix)
+                key = device + "_" + suffix
+                value = readings.get(key, previous.get(key))
                 # Keep an inventory row even if no thermal or PCIe sensor is available.
                 if value is not None or suffix == "Temp":
                     emit("gpu_reading", value if value is not None else "NaN", reading=column, **labels)
@@ -340,7 +359,7 @@ def collect(config, server, get):
                 except (ValueError, OSError, http.client.HTTPException):
                     complete = False
     except (StopScrape, OSError, http.client.HTTPException):
-        complete = False
+        return Snapshot(samples, up, False, readings, stopped=True)
     else:
         if adapters:
             try:
@@ -348,55 +367,134 @@ def collect(config, server, get):
             except StopScrape:
                 ports_complete = False
             emit("port_scrape_complete", int(ports_complete))
-    emit("up", int(up))
-    emit("scrape_complete", int(up and complete))
+        if not samples:
+            return None  # No resources apply to this profile.
+    return Snapshot(samples, up, up and complete, readings)
+
+
+def render(samples):
     for (metric, labels), value in sorted(samples.items()):
         tags = ",".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in labels)
         yield f"redfish_{metric}{{{tags}}} {value}\n"
 
 
-in_progress = {}
-scrape_lock = threading.Lock()
+INTERVALS = {"health": 30, "inventory": 1800, "gpu": 60, "events": 300, "network": 300}
 
 
-def scrape(config, query, credentials):
+def group_for(name, spec):
+    if "severities" in spec:
+        return "events"
+    if name in ("pcie", "pcieDevices", "pcieSlots", "processors", "storage", "memory"):
+        return "inventory"
+    if spec.get("ports") or name == "network":
+        return "network"
+    return "gpu" if name == "gpu" else "health"
+
+
+class Poller:
+    def __init__(self, config, server, credentials):
+        self.config = config
+        self.server = server
+        self.credentials = credentials
+        self.groups = {name: {} for name in INTERVALS}
+        for name, spec in config["resources"].items():
+            if spec.get("enabled", True):
+                self.groups[group_for(name, spec)][name] = spec
+        self.groups = {k: v for k, v in self.groups.items() if v}
+        self.due = dict.fromkeys(self.groups, 0)
+        self.state = {}
+        self.lock = threading.Lock()
+
+    def publish(self, group, result):
+        result.updated = time.monotonic()
+        ports_ok = all(v for (metric, _), v in result.samples.items() if metric == "port_scrape_complete")
+        if result.complete and ports_ok:
+            result.last_success = time.time()
+        elif group in self.state:
+            result.last_success = self.state[group].last_success
+        with self.lock:
+            self.state[group] = result
+
+    def poll(self, start=None):
+        if start is None:
+            start = time.monotonic()
+        target = self.config["targets"][self.server]
+        module = yaml.safe_load(self.credentials.read_text())["modules"][target.get("module", self.server)]
+        bmc = BMC(target, module, self.config["timeoutSeconds"],
+                  insecure=self.config.get("tls", {}).get("insecureSkipVerify", False))
+        try:
+            for group, resources in self.groups.items():
+                if group not in self.due or start < self.due[group]:
+                    continue
+                previous = {}
+                if group == "gpu":
+                    for source in ("health", "inventory"):
+                        data = self.state.get(source)
+                        if data and data.fresh(source, time.monotonic()):
+                            previous.update(data.readings)
+                result = collect(self.config, self.server, bmc.get, resources, previous)
+                if result is None:
+                    with self.lock:
+                        self.due.pop(group)
+                    continue
+                self.publish(group, result)
+                if group != "health":
+                    self.due[group] = start + INTERVALS[group]
+                if result.stopped or not result.up:
+                    # Optional reads have their own retry interval. Keep health on schedule.
+                    return group != "health" and "health" in self.due
+                if group != "health" and time.monotonic() - start >= INTERVALS["health"]:
+                    break
+            return True
+        finally:
+            bmc.conn.close()
+
+    def run(self, address_lock):
+        interval = INTERVALS["health"]
+        backoff = 0
+        time.sleep(random.uniform(0, interval))
+        while True:
+            start = time.monotonic()
+            try:
+                with address_lock:
+                    ok = self.poll(start)
+            except Exception as exc:
+                logging.error("%s: poll failed (%s)", self.server, type(exc).__name__)
+                self.publish("health", Snapshot({}, False, False, {}))
+                ok = False
+            backoff = 0 if ok else min(300, max(2 * interval, backoff * 2))
+            time.sleep(backoff or max(1, interval - (time.monotonic() - start)))
+
+    def metrics(self):
+        samples = {}
+        labels = (("server", self.server),)
+        now = time.monotonic()
+        complete = True
+        up = False
+        with self.lock:
+            for group in self.due:
+                status = self.state.get(group)
+                key = ("last_success_timestamp_seconds", (("group", group),) + labels)
+                samples[key] = status.last_success if status else 0
+                if not status or not status.fresh(group, now):
+                    complete = False
+                    continue
+                if group == "health" or "health" not in self.due:
+                    up |= status.up
+                complete &= status.complete
+                samples.update(status.samples)
+        samples["up", labels] = int(up)
+        samples["scrape_complete", labels] = int(up and complete)
+        return "".join(render(samples)).encode()
+
+
+def scrape(config, query, pollers):
     args = parse_qs(query)
     server = args.get("module", [""])[0]
     target = config["targets"].get(server)
     if not target or args.get("target") != [target["address"]]:
         return 400, b"Unknown module or target\n"
-    with scrape_lock:
-        pending = in_progress.get(server)
-        if pending is None:
-            in_progress[server] = Future()
-    if pending is not None:
-        done, _ = wait([pending], timeout=config["timeoutSeconds"])
-        if not done:
-            return 503, b"Scrape timed out\n"
-        return pending.result()
-
-    try:
-        response = scrape_target(config, server, target, credentials)
-    except BaseException as error:
-        with scrape_lock:
-            in_progress.pop(server).set_exception(error)
-        raise
-    with scrape_lock:
-        in_progress.pop(server).set_result(response)
-    return response
-
-
-def scrape_target(config, server, target, credentials):
-    try:
-        module = yaml.safe_load(credentials.read_text())["modules"][target.get("module", server)]
-        bmc = BMC(target, module, config["timeoutSeconds"],
-                  insecure=config.get("tls", {}).get("insecureSkipVerify", False))
-    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
-        return 503, b"Module unavailable\n"
-    try:
-        return 200, "".join(collect(config, server, bmc.get)).encode()
-    finally:
-        bmc.conn.close()
+    return 200, pollers[server].metrics()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -405,7 +503,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/metrics":
             code, body = 200, b"redfish_exporter_up 1\n"
         elif url.path == "/redfish":
-            code, body = scrape(config, url.query, Path("/credentials/config.yml"))
+            code, body = scrape(config, url.query, pollers)
         else:
             self.send_error(404)
             return
@@ -418,4 +516,9 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     config = json.loads(Path("/config/exporter.json").read_text())
+    pollers = {name: Poller(config, name, Path("/credentials/config.yml")) for name in config["targets"]}
+    locks = {}
+    for name, poller in pollers.items():
+        lock = locks.setdefault(config["targets"][name]["address"], threading.Lock())
+        threading.Thread(target=poller.run, args=(lock,), daemon=True).start()
     ThreadingHTTPServer(("", 9610), Handler).serve_forever()

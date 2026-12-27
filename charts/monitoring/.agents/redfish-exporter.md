@@ -7,6 +7,7 @@ Reuse the IPMI module Secret. Configure resource paths, values, labels and bound
 event summaries in Helm. Support read-only BMC access without a host agent.
 
 ## Agent Plan
+- [x] Verify Fairport 1.1.25 selects monitoring 1.2.4 with Redfish 0.3.0 by default.
 
 - [x] Pin exporter 0.2.0 in monitoring 1.2.3 and verify opt-in defaults.
 

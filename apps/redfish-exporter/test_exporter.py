@@ -2,7 +2,6 @@ import secrets
 import ssl
 import threading
 import unittest
-from concurrent.futures import Future, ThreadPoolExecutor, wait
 from unittest.mock import Mock, patch
 
 import yaml
@@ -21,8 +20,12 @@ class ExporterTest(unittest.TestCase):
                                                   "properties": ["Oem.Public.LinkWidth", "Status.Health"]}})
         self.query = "module=node1&target=192.0.2.10"
 
-    def collect(self, get):
-        return "".join(exporter.collect(self.config, "node1", get))
+    def collect(self, get, node="node1"):
+        poller = exporter.Poller(self.config, node, Mock())
+        with patch("exporter.yaml.safe_load", return_value={"modules": {node: {}}}), patch("exporter.BMC") as bmc:
+            bmc.return_value.get = get
+            poller.poll()
+        return poller.metrics().decode()
 
     def test_auto_detection(self):
         systems = "/redfish/v1/Systems"
@@ -65,7 +68,7 @@ class ExporterTest(unittest.TestCase):
             docs = {systems: {"Members": [{"@odata.id": path + "/"}]},
                     path: {"Manufacturer": vendor}, resource: {"Members": []}}
             for _ in range(2):
-                data = "".join(exporter.collect(self.config, node, docs.__getitem__))
+                data = self.collect(docs.__getitem__, node)
                 self.assertIn(f'redfish_scrape_complete{{server="{node}"}} 1', data)
                 self.assertIn(f'path="{resource}"', data)
         self.assertEqual(self.config["profiles"]["cisco"]["system"], "auto")
@@ -98,6 +101,7 @@ class ExporterTest(unittest.TestCase):
 
     def test_gpu_readings(self):
         root = "/redfish/v1/Systems/NV/Processors"
+        self.config["resources"]["pcieDevices"] = self.config["resources"].pop("devices")
         self.config["resources"].update({
             "gpu": {"path": root + "/*", "powerPaths": {"aivres": "/power/{gpu}"}},
             "thermal": {"path": "/thermal", "arrays": {"Temperatures": {
@@ -125,7 +129,8 @@ class ExporterTest(unittest.TestCase):
         self.assertEqual(data.count("redfish_gpu_reading"), 6)
         self.assertIn('redfish_scrape_complete{server="node1"} 0', data)
 
-    def test_network_ports(self):
+    @patch("exporter.time.time", return_value=123)
+    def test_network_ports(self, clock):
         path = "/redfish/v1/Chassis/1/NetworkAdapters"
         adapter = path + "/card0"
         ports = adapter + "/NetworkPorts"
@@ -219,80 +224,112 @@ class ExporterTest(unittest.TestCase):
         self.assertNotIn("sensitive", data)
         self.assertEqual(data.count("Reading"), 1)
 
-    def test_target_and_secret_rotation(self):
-        credentials = Mock()
-        self.assertEqual(exporter.scrape(self.config, self.query + "1", credentials)[0], 400)
-        credentials.read_text.return_value = "modules: {}"
-        self.assertEqual(exporter.scrape(self.config, self.query, credentials)[0], 503)
-        with patch("exporter.BMC") as bmc:
-            bmc.return_value.get.return_value = {"Members": []}
-            for _ in range(2):
-                module = {"user": "fpreadonly", "pass": secrets.token_hex(8)}
-                credentials.read_text.return_value = yaml.safe_dump({"modules": {"node1": module}})
-                code, data = exporter.scrape(self.config, self.query, credentials)
-                self.assertEqual(code, 200)
-                bmc.assert_called_with(self.target, module, 5, insecure=False)
-                self.assertNotIn(module["pass"].encode(), data)
-
-    def test_overlapping_scrapes_share_result(self):
-        self.check_overlapping_scrapes()
-
-    def test_overlapping_scrapes_propagate_leader_timeout_and_retry(self):
-        self.check_overlapping_scrapes(TimeoutError("collection timed out"))
-
-    def check_overlapping_scrapes(self, error=None):
-        started = threading.Event()
-        joined = threading.Event()
+    def poller(self):
         credentials = Mock()
         credentials.read_text.return_value = "modules: {node1: {}}"
+        return exporter.Poller(self.config, "node1", credentials)
 
-        def collect(*args):
-            if not started.is_set():
-                started.set()
-                self.assertTrue(joined.wait(2))
-                if error is not None:
-                    raise error
-            return ["redfish_up 1\n"]
+    @patch("exporter.BMC")
+    def test_cached_scrapes_and_secret_rotation(self, bmc):
+        poller = self.poller()
+        workers = {"node1": poller}
+        self.assertEqual(exporter.scrape(self.config, self.query + "1", workers)[0], 400)
+        self.assertIn(b'redfish_up{server="node1"} 0', exporter.scrape(self.config, self.query, workers)[1])
+        bmc.return_value.get.return_value = {"Members": []}
+        for count in (1, 2):
+            module = {"user": "fpreadonly", "pass": secrets.token_hex(8)}
+            poller.credentials.read_text.return_value = yaml.safe_dump({"modules": {"node1": module}})
+            poller.poll()
+            bmc.assert_called_with(self.target, module, 5, insecure=False)
+            for _ in range(3):
+                code, data = exporter.scrape(self.config, self.query, workers)
+                self.assertEqual(code, 200)
+                self.assertIn(b'redfish_up{server="node1"} 1', data)
+                self.assertNotIn(module["pass"].encode(), data)
+            self.assertEqual(bmc.return_value.get.call_count, count)
+            self.assertEqual(bmc.return_value.conn.close.call_count, count)
 
-        def scrape():
-            return exporter.scrape(self.config, self.query, credentials)
+    @patch("exporter.BMC")
+    @patch("exporter.time.monotonic")
+    def test_intervals_and_profile_filter(self, clock, bmc):
+        self.config["resources"] = {name: {"path": "/" + name} for name in
+                                    ("thermal", "gpu", "network", "pcie", "sel", "other")}
+        self.config["resources"]["sel"]["severities"] = ["Critical"]
+        self.config["resources"]["other"]["profiles"] = ["dell"]
+        get = bmc.return_value.get
+        get.return_value = {"Members": []}
+        poller = self.poller()
+        for now, count in [(0, 5), (30, 1), (60, 2), (300, 4), (1800, 5)]:
+            clock.return_value = now
+            get.reset_mock()
+            self.assertTrue(poller.poll())
+            self.assertEqual(get.call_count, count)
+            self.assertIn(b'redfish_scrape_complete{server="node1"} 1', poller.metrics())
 
-        with patch("exporter.BMC") as bmc, patch("exporter.collect", collect), ThreadPoolExecutor(1) as pool:
-            first = pool.submit(scrape)
-            self.assertTrue(started.wait(2))
+    @patch("exporter.BMC")
+    @patch("exporter.time.monotonic")
+    def test_stale_and_failed_health(self, clock, bmc):
+        clock.return_value = 0
+        poller = self.poller()
+        bmc.return_value.get.return_value = {"Members": []}
+        with patch("exporter.time.time", return_value=123):
+            poller.poll()
+        clock.return_value = 61
+        self.assertNotIn(b"redfish_resource_up", poller.metrics())
+        self.assertIn(b'redfish_up{server="node1"} 0', poller.metrics())
+        bmc.return_value.get.side_effect = TimeoutError
+        self.assertFalse(poller.poll())
+        self.assertIn(b'redfish_up{server="node1"} 0', poller.metrics())
+        self.assertIn(b'redfish_last_success_timestamp_seconds{group="health",server="node1"} 123', poller.metrics())
 
-            def follower_wait(futures, timeout=None):
-                joined.set()
-                return wait(futures, timeout=timeout)
+    @patch("exporter.BMC")
+    def test_health_available_during_slow_inventory(self, bmc):
+        self.config["resources"] = {"system": {"path": "/host"}, "pcie": {"path": "/cards"},
+                                    "network": {"path": "/adapters"}}
+        poller = self.poller()
 
-            with patch("exporter.wait", follower_wait):
-                for request in (scrape, first.result):
-                    if error is None:
-                        self.assertEqual(request(), (200, b"redfish_up 1\n"))
-                    else:
-                        with self.assertRaises(TimeoutError) as raised:
-                            request()
-                        self.assertIs(raised.exception, error)
-            self.assertNotIn("node1", exporter.in_progress)
-            bmc.assert_called_once()
-            bmc.return_value.conn.close.assert_called_once()
-            self.assertEqual(scrape()[0], 200)
-            self.assertEqual(bmc.call_count, 2)
+        def get(path):
+            if path == "/host":
+                return {}
+            self.assertEqual(path, "/cards")
+            self.assertIn(b'redfish_up{server="node1"} 1', poller.metrics())
+            self.assertIn(b'redfish_scrape_complete{server="node1"} 0', poller.metrics())
+            raise TimeoutError
 
-    def test_wait_timeout_and_other_targets_do_not_cancel_scrape(self):
-        config = dict(targets={"node1": self.target, "node2": {"address": "192.0.2.11"}}, timeoutSeconds=0)
-        pending = Future()
-        with patch.dict(exporter.in_progress, node1=pending):
-            credentials = Mock()
-            credentials.read_text.return_value = "modules: {}"
-            self.assertEqual(exporter.scrape(config, self.query, credentials),
-                             (503, b"Scrape timed out\n"))
-            self.assertFalse(pending.done())
-            self.assertEqual(exporter.scrape(config, "module=node2&target=192.0.2.11", credentials),
-                             (503, b"Module unavailable\n"))
-            credentials.read_text.assert_called_once()
-            pending.set_result((503, b"Module unavailable\n"))
-            self.assertEqual(exporter.scrape(config, self.query, credentials), pending.result())
+        bmc.return_value.get.side_effect = get
+        self.assertTrue(poller.poll())
+        self.assertEqual(bmc.return_value.get.call_count, 2)
+        self.assertIn(b'redfish_scrape_complete{server="node1"} 0', poller.metrics())
+
+    @patch("exporter.BMC")
+    @patch("exporter.time.monotonic")
+    def test_slow_inventory_defers_remaining_work(self, clock, bmc):
+        self.config["resources"] = {"system": {"path": "/host"}, "pcie": {"path": "/cards"},
+                                    "network": {"path": "/adapters"}}
+        poller = self.poller()
+        clock.return_value = 0
+        paths = []
+
+        def get(path):
+            paths.append(path)
+            if path == "/cards":
+                clock.return_value = 35
+            return {}
+
+        bmc.return_value.get.side_effect = get
+        poller.poll()
+        poller.poll()
+        self.assertEqual(paths, ["/host", "/cards", "/host", "/adapters"])
+
+    @patch("exporter.time.sleep", side_effect=[None] * 5 + [StopIteration])
+    def test_backoff_and_recovery(self, sleep):
+        poller = self.poller()
+        poller.poll = Mock(side_effect=[False, False, False, False, True])
+        with self.assertRaises(StopIteration):
+            poller.run(threading.Lock())
+        delays = [c.args[0] for c in sleep.call_args_list]
+        self.assertEqual(delays[1:5], [60, 120, 240, 300])
+        self.assertLessEqual(delays[-1], 30)
 
     def test_tls_verification_requires_explicit_opt_out(self):
         module = {"user": "fpreadonly", "pass": secrets.token_hex(8)}
