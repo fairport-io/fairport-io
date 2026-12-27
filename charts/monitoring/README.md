@@ -256,11 +256,15 @@ and limits. The Deployment reads `image.repository`, `image.tag`,
 `image.pullPolicy`, `replicaCount`, `affinity` and `tolerations` from the same
 section. By default one replica prefers control-plane nodes.
 
+Prometheus scrapes cached metrics. Each exporter replica polls all configured
+BMCs independently. Keep one replica to avoid duplicate polling. See the
+[exporter polling intervals](../../apps/redfish-exporter/README.md).
+
 The chart creates a ScrapeConfig per target. Both exporters share
 `prometheus-ipmi-exporter.configSecret` (Secret `ipmi-secret`, key `config.yml`).
 When either exporter is enabled, the Helm hook creates an empty module map
 only if the Secret is missing. Ansible supplies the credentials. Redfish rereads
-the mounted module's user and pass on every scrape. Keep credentials out of
+the mounted module's user and pass on every poll. Keep credentials out of
 values. For self-signed certificates, set the trusted SHA-256 fingerprint
 of the DER leaf and update it on certificate rotation. Alternatively, set
 `redfish-exporter.tls.insecureSkipVerify: true` for a trusted management network.
@@ -283,11 +287,11 @@ modules:
     collectors: [ipmi, chassis, bmc]
 ```
 
-Leave profile unset for automatic detection. The first scrape reads the host
+Leave profile unset for automatic detection. The first poll reads the host
 system Manufacturer, skipping NVIDIA baseboards. The exporter caches a successful
 match until restart. Restart it after replacing a server at the same address.
 Unknown vendors produce an error log and zero for
-both redfish_up and redfish_scrape_complete. Discovery retries on the next scrape.
+both redfish_up and redfish_scrape_complete. Discovery retries on the next poll.
 
 Aivres, Compal and Supermicro have been tested on hardware. Initial Dell iDRAC,
 HPE iLO, Lenovo XClarity and Cisco UCS C-Series profiles use documented paths
@@ -302,8 +306,9 @@ member links and children to read member subresources. Use arrays for inline
 sensors. Labels should contain only stable hardware identifiers. Never select
 log messages, timestamps, serial numbers or IDs from event entries as labels.
 
-- redfish_up indicates at least one successful resource request. Monitor
-  Prometheus up as well for missing modules or an unavailable exporter.
+- redfish_up indicates a successful resource read in the latest fresh health poll.
+  Check redfish_last_success_timestamp_seconds by group for freshness and
+  Prometheus up for exporter availability.
 - redfish_resource_up reports request and traversal success for a configured
   path. redfish_scrape_complete tracks the hardware scrape, including adapter inventory.
   Optional port discovery and reads have their own redfish_port_scrape_complete

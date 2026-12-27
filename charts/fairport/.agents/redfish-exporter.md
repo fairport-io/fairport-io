@@ -6,6 +6,7 @@ Pin the monitoring release containing the optional Redfish exporter in the
 Fairport installer. Keep Redfish disabled by default.
 
 ## Agent Plan
+- [x] Verify Fairport 1.1.25 selects monitoring 1.2.4 with Redfish 0.3.0 by default.
 
 - [x] Pin monitoring 1.2.3 in installer 1.1.15 and check the release chain.
 
