@@ -123,3 +123,8 @@ Go tests, vet, envtest, storage fixtures, and app and chart builds passed. Physi
 Record verified LV wipes before storage release. Test retry, retention and failure behavior and scope ConfigMap writes to the operator namespace.
 
 Operator unit tests, vet, envtest lifecycle and both chart builds and tests passed. No live storage was touched.
+
+## Agent Plan for encrypted disk retirement
+Verify disk and key before erasing LUKS metadata. Preserve full overwrite for incomplete imports, fail closed on errors and test cleanup ordering and packaging.
+
+Go vet, unit tests, envtest and all three build and test targets passed. A disposable LUKS2 file rejected a wrong key and UUID, lost its header and retained a marker in the payload. Full overwrite fallback passed. No production rollout or physical sanitization claim.

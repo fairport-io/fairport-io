@@ -118,6 +118,9 @@ func (a *run) remove(o client.Object) error {
 	if err != nil {
 		return err
 	}
+	if _, secret := o.(*core.Secret); secret && a.s.KeyUID != "" && string(o.GetUID()) != a.s.KeyUID {
+		return fmt.Errorf("refusing to delete replaced disk key")
+	}
 	if o.GetDeletionTimestamp() == nil {
 		if e := a.Delete(a.ctx, o, client.PropagationPolicy(m.DeletePropagationForeground), client.Preconditions{UID: ptr.To(o.GetUID())}); e != nil {
 			return e

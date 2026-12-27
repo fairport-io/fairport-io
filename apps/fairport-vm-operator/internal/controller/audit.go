@@ -17,7 +17,7 @@ const auditLabel = "fairport.ai/sanitization"
 var systemID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 // Keep the same history across Node replacements and bare-metal reimages.
-func (a *run) recordWipe(n *core.Node, raw *core.PersistentVolumeClaim) error {
+func (a *run) recordWipe(n *core.Node, raw *core.PersistentVolumeClaim, method string) error {
 	id := strings.ToLower(n.Status.NodeInfo.SystemUUID)
 	if !systemID.MatchString(id) || id == "00000000-0000-0000-0000-000000000000" || id == "ffffffff-ffff-ffff-ffff-ffffffffffff" {
 		return fmt.Errorf("missing or invalid host system UUID")
@@ -52,7 +52,7 @@ func (a *run) recordWipe(n *core.Node, raw *core.PersistentVolumeClaim) error {
 	}
 	entry := map[string]any{
 		"id": event, "timestamp": time.Now().UTC().Format(time.RFC3339), "type": "vm",
-		"method": "luks2-overwrite-verify", "verified": true, "host": n.Name,
+		"method": method, "verified": true, "host": n.Name,
 		"vmUID": string(a.v.UID), "claimUID": string(raw.UID), "keyUID": a.s.KeyUID,
 	}
 	data, err := json.Marshal(append([]map[string]any{entry}, history[:min(1, len(history))]...))

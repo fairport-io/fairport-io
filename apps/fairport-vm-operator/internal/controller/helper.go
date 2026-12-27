@@ -43,12 +43,12 @@ func (a *run) pod(action string) core.PodTemplateSpec {
 	} else {
 		c.SecurityContext = &core.SecurityContext{RunAsUser: ptr.To(int64(0)), Privileged: ptr.To(true)}
 		mount("dev", "/dev", core.VolumeSource{HostPath: &core.HostPathVolumeSource{Path: "/dev", Type: ptr.To(core.HostPathDirectory)}}, false)
-		if action == "format" || action == "open" {
+		if action == "format" || action == "open" || action == "erase" {
 			mount("key", "/key", core.VolumeSource{Secret: &core.SecretVolumeSource{SecretName: id, DefaultMode: ptr.To(int32(0400))}}, true)
 		}
 	}
 	spec := core.PodSpec{NodeSelector: map[string]string{hostLabel: a.s.NodeName}, Tolerations: a.p.Tolerations, AutomountServiceAccountToken: ptr.To(false), Volumes: volumes, RestartPolicy: core.RestartPolicyNever}
-	if a.Discovery && (action == "close" || action == "wipe") {
+	if a.Discovery && (action == "close" || action == "wipe" || action == "erase") {
 		// Releasing a reservation must remain possible during recovery.
 		spec.Tolerations = append(spec.Tolerations, core.Toleration{Key: recoveryTaint, Operator: core.TolerationOpEqual, Value: "true", Effect: core.TaintEffectNoSchedule})
 	}

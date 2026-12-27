@@ -34,18 +34,32 @@ case "$1" in
         touch /tmp/ready
         exec sleep infinity
         ;;
-    close|wipe)
+    close|wipe|erase)
         if [[ -b $target ]]; then
             mapped
             cryptsetup close "$name"
         fi
         ! dmsetup info "$name" 2>/dev/null || exit 1
-        if [[ $1 == wipe ]]; then
-            # Overwrite the entire allocated LV, including both LUKS headers.
+        if [[ $1 != close ]]; then
             size=$(blockdev --getsize64 "$disk")
             [[ $size -gt 0 && $((size % 4194304)) == 0 ]]
-            dd if=/dev/zero of="$disk" bs=4M count=$((size / 4194304)) oflag=direct conv=fsync status=none
-            dd if="$disk" bs=4M iflag=direct status=none | cmp -n "$size" /dev/zero -
+            if [[ $1 == erase ]]; then
+                # luksFormat reserves the first GiB for LUKS2 metadata and keyslots.
+                [[ $size -gt 1073741824 ]]
+                cryptsetup isLuks --type luks2 "$disk"
+                check
+                cryptsetup luksErase --batch-mode "$disk"
+                size=1073741824
+            fi
+            dd if=/dev/zero of="$disk" bs=4M count=$((size / 4194304)) oflag=direct conv=notrunc,fsync status=none
+            dd if="$disk" bs=4M count=$((size / 4194304)) iflag=direct status=none | cmp -n "$size" /dev/zero -
+            if [[ $1 == erase ]]; then
+                if cryptsetup open --type luks2 --test-passphrase --key-file "$key" "$disk"; then
+                    exit 1
+                else
+                    [[ $? == 1 ]]
+                fi
+            fi
         fi
         ;;
     *) exit 2 ;;

@@ -281,19 +281,38 @@ func (a *run) destroy() error {
 		if err := a.unexpose(); err != nil {
 			return err
 		}
-		if err := a.job("wipe"); err != nil {
+		action, method := "wipe", "luks2-overwrite-verify"
+		// An upgrade must finish an existing full wipe, never race it.
+		if err := a.read(a.task("wipe")); kerr.IsNotFound(err) {
+			if s.CapacityGiB > 0 {
+				key := a.key()
+				if err := a.read(key); err != nil {
+					return err
+				}
+				if s.KeyUID == "" || s.KeyUID != string(key.UID) || !ptr.Deref(key.Immutable, false) || len(key.Data["passphrase"]) != 32 || key.DeletionTimestamp != nil {
+					return fmt.Errorf("invalid or replaced disk key")
+				}
+				action, method = "erase", "luks2-header-erase-verify"
+			}
+		} else if err != nil {
 			return err
 		}
-		if err := a.recordWipe(n, raw); err != nil {
+		if err := a.job(action); err != nil {
+			return err
+		}
+		if err := a.recordWipe(n, raw, method); err != nil {
 			return err
 		}
 		s.DiskStage = "Wiped"
 		return pending
 	}
-	for _, op := range []string{"close", "wipe"} {
+	for _, op := range []string{"close", "wipe", "erase"} {
 		if err := a.remove(a.task(op)); err != nil {
 			return err
 		}
+	}
+	if err := a.remove(a.key()); err != nil {
+		return err
 	}
 	if err := a.remove(raw); err != nil {
 		return err
@@ -306,9 +325,6 @@ func (a *run) destroy() error {
 		if !kerr.IsNotFound(err) {
 			return err
 		}
-	}
-	if err := a.remove(a.key()); err != nil {
-		return err
 	}
 	s.DiskID = ""
 	s.BackingPV = ""

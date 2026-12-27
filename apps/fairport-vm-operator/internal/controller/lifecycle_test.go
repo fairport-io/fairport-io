@@ -193,6 +193,9 @@ func TestLifecycle(t *testing.T) {
 					must(c.Status().Update(ctx, raw))
 				}
 			} else if oldPV != "" {
+				if get(a.key()) {
+					t.Fatal("claim released before disk key")
+				}
 				pv := &core.PersistentVolume{ObjectMeta: m.ObjectMeta{Name: oldPV}}
 				if get(pv) {
 					must(c.Delete(ctx, pv))
@@ -209,13 +212,13 @@ func TestLifecycle(t *testing.T) {
 				d.Status = apps.DeploymentStatus{ReadyReplicas: 1, Replicas: 1, ObservedGeneration: d.Generation}
 				must(c.Status().Update(ctx, d))
 			}
-			for _, action := range []string{"format", "import", "close", "resize", "wipe"} {
+			for _, action := range []string{"format", "import", "close", "resize", "wipe", "erase"} {
 				j := a.task(action)
 				if !get(j) || len(j.Status.Conditions) > 0 {
 					continue
 				}
 				cond := batch.JobComplete
-				if action == "wipe" && failWipe {
+				if action == "erase" && failWipe {
 					cond = batch.JobFailed
 				}
 				precursor := batch.JobSuccessCriteriaMet
@@ -310,12 +313,12 @@ func TestLifecycle(t *testing.T) {
 	}
 	audit := &core.ConfigMap{ObjectMeta: m.ObjectMeta{Namespace: "ops", Name: "sanitization-abcdef01-2345-6789-abcd-ef0123456789"}}
 	var records []map[string]any
-	if !get(audit) || json.Unmarshal([]byte(audit.Data["history.json"]), &records) != nil || len(records) != 1 || records[0]["keyUID"] != string(first.UID) {
+	if !get(audit) || json.Unmarshal([]byte(audit.Data["history.json"]), &records) != nil || len(records) != 1 || records[0]["method"] != "luks2-header-erase-verify" || records[0]["keyUID"] != string(first.UID) {
 		t.Fatal(audit.Data)
 	}
 	a.Client, a.ctx = c, ctx
 	version := audit.ResourceVersion
-	must(a.recordWipe(n, raw))
+	must(a.recordWipe(n, raw, "luks2-header-erase-verify"))
 	if !get(audit) || audit.ResourceVersion != version {
 		t.Fatal("retry rewrote history")
 	}
@@ -327,7 +330,7 @@ func TestLifecycle(t *testing.T) {
 	if !get(lock) || !get(second) || !get(b.claim(true)) {
 		t.Fatal("wipe failure released resources")
 	}
-	failed := b.task("wipe")
+	failed := b.task("erase")
 	if !get(failed) {
 		t.Fatal(v.Status)
 	}
