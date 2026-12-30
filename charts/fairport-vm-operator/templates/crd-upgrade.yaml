@@ -1,0 +1,85 @@
+{{- $op := index .Values "fairport-vm-operator" -}}
+{{- if and $op.enabled .Release.IsUpgrade }}
+{{- $name := printf "%s-crds" .Release.Name }}
+{{- $role := printf "%s-%s" .Release.Namespace $name }}
+{{- $crds := .Files.Glob "crds/*.yaml" }}
+{{- if not $crds }}{{ fail "Missing VM CRDs" }}{{ end }}
+{{- $hook := dict "helm.sh/hook" "pre-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded,hook-failed" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  annotations: {{ $hook | toJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $role }}
+  annotations: {{ $hook | toJson }}
+rules:
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, patch]
+    resourceNames:
+    {{- range $path, $_ := $crds }}
+      - {{ ($.Files.Get $path | fromYaml).metadata.name }}
+    {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $role }}
+  annotations: {{ $hook | toJson }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  annotations: {{ $hook | toJson }}
+data: {{ $crds.AsConfig | nindent 2 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  annotations: {{ merge (dict "helm.sh/hook-weight" "1") $hook | toJson }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  template:
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: Never
+      nodeSelector: {{ toYaml $op.nodeSelector | nindent 8 }}
+      tolerations: {{ toYaml $op.tolerations | nindent 8 }}
+      affinity: {{ toYaml $op.affinity | nindent 8 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      volumes:
+        - name: crds
+          configMap: {name: {{ $name }}}
+      containers:
+        - name: upgrade-crds
+          image: {{ $op.image | quote }}
+          imagePullPolicy: {{ $op.imagePullPolicy }}
+          command: ["/manager", "upgrade-crds"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: crds, mountPath: /crds, readOnly: true}
+{{- end }}

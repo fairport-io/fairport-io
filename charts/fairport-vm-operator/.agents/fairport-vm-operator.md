@@ -133,3 +133,12 @@ Go vet, unit tests, envtest and all three build and test targets passed. A dispo
 Create a dedicated namespace and scoped operator binding per tenant. Publish readiness, refuse unrelated namespaces, retain access through VM finalization, and test retries and upgrades. Keep shared namespaces and service accounts intact.
 
 Unit tests, vet, envtest and all three build/test targets passed. A disposable API server verified enrollment and retirement using the rendered service account permissions. No live rollout.
+
+## Agent plan for CRD upgrades
+Use the packaged CRDs in a pre-upgrade Job with separate name-scoped permissions. Test disabled and enabled releases, schema migration, repeat upgrades and refusal on errors.
+
+App and chart builds, unit tests, envtest and packaged upgrade checks passed. A disposable Helm release preserved a tenant across the schema change and retries. Invalid schema validation blocked all writes. Confirmed temporary permissions were removed.
+
+Run the hook with the controller image and remove the separate kubectl image. Verify the packaged chart and repeat the isolated upgrade tests.
+
+Chart tests verified the image override and command. Kubernetes events confirmed all three local upgrade Jobs ran the operator image. Temporary permissions and test resources were removed.
