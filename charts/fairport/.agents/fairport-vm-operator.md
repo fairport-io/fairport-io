@@ -89,3 +89,9 @@ Platform build and opt-in tests passed with operator chart and image 0.6.1.
 Pin the KubeVirt chart that lets virt-handler start during VM worker recovery. Verify the platform package keeps virtualization opt-in.
 
 The platform build and opt-in checks passed with KubeVirt chart 1.9.2. Upstream images are unchanged.
+
+## Agent plan for GPU reboot recovery
+
+Verify GPU preparation can reach host systemd after reboot without authorizing storage release. Keep CPU-only preparation isolated and check release pins.
+
+Reproduced the regression before the fix. Unit tests, vet, envtest and all three builds and test targets passed. Physical reboot with the packaged release remains pending.

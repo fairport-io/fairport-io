@@ -235,8 +235,20 @@ func TestWorkerPreparation(t *testing.T) {
 	check("PreparingWorker")
 	restore := &batch.Job{}
 	must(c.Get(ctx, client.ObjectKey{Name: preparationID(n), Namespace: r.Namespace}, restore))
-	if restore.Spec.Template.Spec.HostPID || restore.Spec.Template.Spec.NodeSelector[releaseData] != "" {
+	recovery := restore.Spec.Template.Spec
+	if !recovery.HostPID {
+		t.Fatal("GPU recovery needs host PID visibility for systemd")
+	}
+	if recovery.NodeSelector[releaseData] != "" || *restore.Spec.ActiveDeadlineSeconds != 300 {
 		t.Fatal("unexpected release on recovery")
+	}
+	for _, env := range recovery.Containers[0].Env {
+		if env.Name == "RELEASE_DATA" {
+			t.Fatal("recovery must not pass an LV to the release script")
+		}
+	}
+	if r.preparationJob(n, "cpu", nil).Spec.Template.Spec.HostPID {
+		t.Fatal("CPU-only preparation should keep its own PID namespace")
 	}
 	restore.UID = "boot-job"
 	must(c.Update(ctx, restore))
