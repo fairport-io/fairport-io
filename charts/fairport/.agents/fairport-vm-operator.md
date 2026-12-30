@@ -83,3 +83,9 @@ Unit tests, vet, envtest and all three build/test targets passed. A disposable A
 Pin the operator chart with automatic CRD upgrades and verify the platform package remains opt-in.
 
 Platform build and opt-in tests passed with operator chart and image 0.6.1.
+
+## Agent plan for worker recovery
+
+Pin the KubeVirt chart that lets virt-handler start during VM worker recovery. Verify the platform package keeps virtualization opt-in.
+
+The platform build and opt-in checks passed with KubeVirt chart 1.9.2. Upstream images are unchanged.

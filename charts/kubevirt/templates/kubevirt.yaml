@@ -17,7 +17,13 @@ spec:
   customizeComponents: {}
   workloadUpdateStrategy: {}
   configuration: {{- toYaml $kubevirt.configuration | nindent 4 }}
-  {{- with $kubevirt.workloads }}
-  workloads: {{- toYaml . | nindent 4 }}
+  {{- /* Recovery waits for virt-handler to advertise devices before removing the taint. */}}
+  {{- $workloads := deepCopy ($kubevirt.workloads | default dict) }}
+  {{- $placement := $workloads.nodePlacement | default dict }}
+  {{- $tolerations := $placement.tolerations | default list }}
+  {{- $recovery := dict "key" "fairport.ai.node-restriction.kubernetes.io/recovering" "operator" "Equal" "value" "true" "effect" "NoSchedule" }}
+  {{- if not (or (has $recovery $tolerations) (has (omit $recovery "operator") $tolerations)) }}
+  {{- $_ := set $placement "tolerations" (append $tolerations $recovery) }}
   {{- end }}
+  workloads: {{- set $workloads "nodePlacement" $placement | toYaml | nindent 4 }}
 {{- end }}

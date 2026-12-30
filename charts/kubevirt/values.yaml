@@ -35,6 +35,7 @@ kubevirt:
           localhostProfile: kubevirt/kubevirt.json
 
   # KubeVirt's spec.workloads: where virt-handler runs, and so where VMs can run
+  # The chart adds the VM recovery toleration alongside any custom tolerations.
   workloads: {}
   #  nodePlacement:
   #    nodeSelector:
