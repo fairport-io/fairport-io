@@ -42,6 +42,12 @@ spec:
               value: |
 {{ .Files.Get "worker/fp-virt" | indent 16 }}
 {{- end }}
+            - name: RELEASE_NAME
+              value: {{ .Release.Name | quote }}
+            - name: SERVICE_ACCOUNT
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.serviceAccountName
             - name: POD_NAMESPACE
               valueFrom:
                 fieldRef:

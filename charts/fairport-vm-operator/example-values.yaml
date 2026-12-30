@@ -1,4 +1,4 @@
-# Standalone chart, new cluster, pre-created namespace and qualified CPU worker.
+# Standalone chart, new cluster, unused tenant name and qualified CPU worker.
 fairport-vm-operator:
   enabled: true
   tenants:

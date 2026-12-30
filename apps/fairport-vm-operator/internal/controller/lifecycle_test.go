@@ -8,9 +8,11 @@ import (
 	apps "k8s.io/api/apps/v1"
 	batch "k8s.io/api/batch/v1"
 	core "k8s.io/api/core/v1"
+	rbac "k8s.io/api/rbac/v1"
 	storage "k8s.io/api/storage/v1"
 	ext "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	kerr "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	m "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -85,7 +87,30 @@ func TestLifecycle(t *testing.T) {
 	for _, ns := range []string{"kubevirt", "ops"} {
 		must(c.Create(ctx, &core.Namespace{ObjectMeta: m.ObjectMeta{Name: ns}}))
 	}
+	ns := "example-tenant"
+	tenants := TenantReconciler{Client: real, Namespace: "ops", Release: "manager", ServiceAccount: "custom"}
+	tenant := &api.VMTenant{}
+	binding := &rbac.RoleBinding{}
+	reconcileTenant := func() {
+		_, err := tenants.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: ns}})
+		must(err)
+	}
 	for _, file := range []string{"storage", "cpu", "vm"} {
+		if file == "vm" {
+			reconcileTenant()
+			reconcileTenant()
+			must(real.Get(ctx, client.ObjectKey{Name: ns}, tenant))
+			if !meta.IsStatusConditionTrue(tenant.Status.Conditions, "Ready") || tenant.Status.NamespaceUID == "" {
+				t.Fatal(tenant.Status)
+			}
+			must(real.Get(ctx, client.ObjectKey{Namespace: ns, Name: "manager"}, binding))
+			if binding.RoleRef.Name != "ops-manager-tenant" || len(binding.Subjects) != 1 || binding.Subjects[0].Name != "custom" || binding.Subjects[0].Namespace != "ops" {
+				t.Fatal(binding)
+			}
+			must(real.Delete(ctx, binding))
+			reconcileTenant()
+			must(real.Get(ctx, client.ObjectKey{Namespace: ns, Name: "manager"}, binding))
+		}
 		data, err := os.ReadFile("../../examples/" + file + ".yaml")
 		must(err)
 		for _, doc := range strings.Split(string(data), "\n---\n") {
@@ -94,7 +119,6 @@ func TestLifecycle(t *testing.T) {
 			must(c.Create(ctx, o, client.FieldValidation("Strict")))
 		}
 	}
-	ns := "example-tenant"
 	must(c.Create(ctx, &core.Secret{ObjectMeta: m.ObjectMeta{Name: "userdata-default", Namespace: ns}, Immutable: ptr.To(true), Data: map[string][]byte{"userdata": []byte("#cloud-config")}}))
 	n := &core.Node{ObjectMeta: m.ObjectMeta{Name: "worker", Labels: map[string]string{hostLabel: "worker", "fairport.ai/vm-qualified": "cpu-small", "kubevirt.io/cpumanager": "true"}}}
 	must(c.Create(ctx, n))
@@ -325,6 +349,11 @@ func TestLifecycle(t *testing.T) {
 	audit.Data["history.json"] = "invalid"
 	must(c.Update(ctx, audit))
 	failWipe = true
+	must(real.Delete(ctx, tenant))
+	reconcileTenant()
+	if !get(tenant) || !get(binding) || tenant.DeletionTimestamp == nil || meta.IsStatusConditionTrue(tenant.Status.Conditions, "Ready") {
+		t.Fatal("tenant access released before VM cleanup")
+	}
 	must(real.Delete(ctx, v))
 	advance("Blocked")
 	if !get(lock) || !get(second) || !get(b.claim(true)) {
@@ -351,5 +380,9 @@ func TestLifecycle(t *testing.T) {
 	}
 	if get(svc) || get(lock) || get(second) || get(b.claim(true)) {
 		t.Fatal("leaked resources")
+	}
+	reconcileTenant()
+	if get(tenant) || get(binding) || !get(&core.Namespace{ObjectMeta: m.ObjectMeta{Name: ns}}) {
+		t.Fatal("expected only the Namespace to remain")
 	}
 }

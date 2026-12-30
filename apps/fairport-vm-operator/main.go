@@ -51,6 +51,11 @@ func main() {
 		must(err)
 		must(ctrl.NewControllerManagedBy(mgr).For(&core.Node{}).Complete(&controller.HostReconciler{Client: c, Namespace: ns, DaemonSet: ds, Image: image, AppArmor: profile, Pods: k.Pods(ns)}))
 	}
+	tenant := &controller.TenantReconciler{Client: c, Namespace: ns, Release: os.Getenv("RELEASE_NAME"), ServiceAccount: os.Getenv("SERVICE_ACCOUNT")}
+	if tenant.Release == "" || tenant.ServiceAccount == "" {
+		panic("require RELEASE_NAME and SERVICE_ACCOUNT")
+	}
+	must(ctrl.NewControllerManagedBy(mgr).For(&api.VMTenant{}).Complete(tenant))
 	must(ctrl.NewControllerManagedBy(mgr).For(&api.FairportVM{}).Complete(r))
 	must(mgr.Start(ctrl.SetupSignalHandler()))
 }

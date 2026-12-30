@@ -193,6 +193,17 @@ func (a *run) step() error {
 	if err := a.Get(a.ctx, client.ObjectKey{Name: v.Namespace}, t); err != nil {
 		return err
 	}
+	ready := meta.FindStatusCondition(t.Status.Conditions, "Ready")
+	if t.DeletionTimestamp != nil || ready == nil || ready.Status != m.ConditionTrue || ready.ObservedGeneration != t.Generation {
+		return fmt.Errorf("tenant is not ready")
+	}
+	ns := &core.Namespace{}
+	if err := a.Get(a.ctx, client.ObjectKey{Name: v.Namespace}, ns); err != nil {
+		return err
+	}
+	if ns.DeletionTimestamp != nil || t.Status.NamespaceUID != string(ns.UID) {
+		return fmt.Errorf("tenant namespace identity changed")
+	}
 	if err := a.Get(a.ctx, client.ObjectKey{Name: v.Spec.Profile}, p); err != nil {
 		return err
 	}
