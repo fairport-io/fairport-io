@@ -32,9 +32,11 @@ RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
     helm template check "$chart" -f example-values.yaml --set fairport-vm-operator.enabled=false > /tmp/disabled; \
     if grep -q '^kind:' /tmp/disabled; then exit 1; fi; \
     helm template check "$chart" -f example-values.yaml -n ops --set fairport-vm-operator.serviceAccount.name=custom --show-only templates/enrollment.yaml >/tmp/enrolled; \
-    for kind in StorageClass VMTenant VMProfile RoleBinding; do test "$(grep -c "^kind: $kind$" /tmp/enrolled)" = 1; done; \
-    grep -q 'name: ops-check-tenant' /tmp/enrolled; grep -q 'name: custom' /tmp/enrolled; \
-    grep -q 'namespace: "example-tenant"' /tmp/enrolled; grep -q 'namespace: ops' /tmp/enrolled; \
+    for kind in StorageClass VMTenant VMProfile; do test "$(grep -c "^kind: $kind$" /tmp/enrolled)" = 1; done; \
+    if grep -q '^kind: RoleBinding' /tmp/enrolled; then exit 1; fi; \
+    helm template check "$chart" -f example-values.yaml -n ops --set fairport-vm-operator.serviceAccount.name=custom > /tmp/tenant; \
+    grep -q 'resourceNames: \["ops-check-tenant"\]' /tmp/tenant; grep -q 'serviceAccountName: custom' /tmp/tenant; \
+    grep -q 'fieldPath: spec.serviceAccountName' /tmp/tenant; grep -q 'verbs: \[bind\]' /tmp/tenant; \
     for ns in ops kube-system kubevirt default; do \
       if helm template check "$chart" -n ops --set fairport-vm-operator.enabled=true --set "fairport-vm-operator.tenants.$ns.allowedProfiles[0]=small" >/dev/null 2>&1; then exit 1; fi; \
     done

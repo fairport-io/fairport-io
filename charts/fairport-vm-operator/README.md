@@ -7,6 +7,19 @@ pod creation. The deployment runs unprivileged but can provision PVs and launch
 privileged worker helpers. Treat its image and service account as administrator
 assets. The tenant role includes access to Secrets in that namespace.
 
+Upgrade the VMTenant CRD before installing 0.6.0. Only trusted administrators
+may write VMTenants. The controller can create namespaces and RoleBindings,
+with explicit bind permission scoped to its tenant ClusterRole. It checks
+the namespace UID and exact subject. Existing release-managed grants remain
+with Helm. A matching pre-existing binding named after the release or
+`operator` allows an already enrolled namespace to keep external ownership.
+Other existing namespaces are refused.
+
+Delete guests first. Tenant deletion waits for all FairportVMs, including
+stopped and terminating guests, then revokes only its own binding. The
+namespace remains for administrative review. A new tenant cannot reuse
+the previous tenant's namespace UID label.
+
 The controller prefers control-plane nodes and tolerates their standard
 `NoSchedule` taint. It can run on eligible workers. Discovery and disk helpers
 stay on the hosts they serve. To clear the preference, set
@@ -211,12 +224,12 @@ Verify Cilium enforcement and host exceptions before admitting workloads.
 
 ```sh
 # Fresh cluster only. Provision the cpu-small worker first and use an isolated namespace.
-kubectl create namespace example-tenant
 helm upgrade --install fairport-vm-operator charts/fairport-vm-operator \
   -n fp-vm-system --create-namespace \
   -f charts/fairport-vm-operator/example-values.yaml \
   --set-string fairport-vm-operator.image="${OPERATOR_IMAGE:?set a trusted image reference}"
 
+kubectl wait vmtenant/example-tenant --for=condition=Ready --timeout=2m
 examples=apps/fairport-vm-operator/examples
 ```
 

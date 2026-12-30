@@ -157,13 +157,21 @@ type TenantSpec struct {
 	AllowedProfiles []string `json:"allowedProfiles"`
 }
 
+type TenantStatus struct {
+	NamespaceUID string           `json:"namespaceUID,omitempty"`
+	Conditions   []meta.Condition `json:"conditions,omitempty"`
+}
+
 // VMTenant is keyed by namespace so a namespace cannot claim two tenants.
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:scope=Cluster
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 type VMTenant struct {
 	meta.TypeMeta   `json:",inline"`
 	meta.ObjectMeta `json:"metadata,omitempty"`
-	Spec            TenantSpec `json:"spec"`
+	Spec            TenantSpec   `json:"spec"`
+	Status          TenantStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true

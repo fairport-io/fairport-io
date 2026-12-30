@@ -53,10 +53,10 @@ Keep the operator disabled globally unless deploying it.
   to read StorageClasses. Offline rendering cannot see external classes.
   Set this to false before installation for externally managed manifests.
   Switching it off after Helm creates the class can delete the class.
-- `profiles` maps approved names to VMProfile specs. `tenants` maps existing,
-  isolated namespaces to VMTenant specs and creates one operator RoleBinding
-  per namespace. No namespace creation, user credentials or customer VM
-  objects belong in these values. Only administrators may edit them.
+- `profiles` and `tenants` map names to VMProfile and VMTenant specs. Only
+  administrators may edit them. Use a fresh namespace name and wait for
+  the tenant Ready condition before creating bootstrap Secrets or VMs.
+  The controller creates the namespace and binds its existing ServiceAccount.
 - Leave existing externally managed objects out of these maps. Never remove a
   tenant, profile, binding or class until its VMs and disk finalizers are gone.
   Apply updated CRDs before upgrading an existing release.

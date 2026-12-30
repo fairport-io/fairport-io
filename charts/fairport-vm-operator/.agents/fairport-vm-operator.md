@@ -128,3 +128,8 @@ Operator unit tests, vet, envtest lifecycle and both chart builds and tests pass
 Verify disk and key before erasing LUKS metadata. Preserve full overwrite for incomplete imports, fail closed on errors and test cleanup ordering and packaging.
 
 Go vet, unit tests, envtest and all three build and test targets passed. A disposable LUKS2 file rejected a wrong key and UUID, lost its header and retained a marker in the payload. Full overwrite fallback passed. No production rollout or physical sanitization claim.
+
+## Agent plan for VMTenant enrollment
+Create a dedicated namespace and scoped operator binding per tenant. Publish readiness, refuse unrelated namespaces, retain access through VM finalization, and test retries and upgrades. Keep shared namespaces and service accounts intact.
+
+Unit tests, vet, envtest and all three build/test targets passed. A disposable API server verified enrollment and retirement using the rendered service account permissions. No live rollout.

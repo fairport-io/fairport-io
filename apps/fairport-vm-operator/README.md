@@ -14,6 +14,11 @@ for worker preparation, image requirements and the unattended acceptance test.
 | VMTenant | Cluster | Name equals the enrolled namespace, profile allowlist and frontend policy |
 | FairportVM (fpvm) | Namespace | One guest, bootstrap Secret reference, overrides and desired state |
 
+Create VMTenant first and wait for `kubectl wait vmtenant/example-tenant --for=condition=Ready --timeout=2m`
+before writing namespaced objects. The controller creates a dedicated namespace
+and scopes its existing service account to it. Tenant removal waits for guest
+cleanup and retains the namespace. See the [chart upgrade notes](../../charts/fairport-vm-operator/README.md).
+
 Start with [the CPU profile and tenant](examples/cpu.yaml) and [guest](examples/vm.yaml).
 The API accepts the following fields in `spec`.
 
@@ -156,7 +161,7 @@ docker rm -f fpvm-dev
 
 Use `make build && make test` in the app and both chart directories for packaging.
 For local controller debugging, `./dev.sh run` uses the active kubeconfig and
-requires `POD_NAMESPACE` and `HELPER_IMAGE`.
+requires `POD_NAMESPACE`, `HELPER_IMAGE`, `RELEASE_NAME` and `SERVICE_ACCOUNT` matching the installed release.
 Only use an isolated pilot cluster. The process performs real writes.
 
 ## Ubuntu 24.04 B300 bootstrap
