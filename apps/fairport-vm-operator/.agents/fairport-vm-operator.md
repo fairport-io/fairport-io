@@ -197,3 +197,9 @@ Unit tests, vet, envtest and all three build/test targets passed. A disposable A
 Add a one-shot upgrade-crds command to the operator image. Validate all packaged schemas with server dry runs and reuse the validated patches with resource version checks. Test refusal and retry without controller permissions.
 
 Unit tests, vet, envtest and the image build passed. A temporary Helm release used the operator binary for invalid, successful and repeated upgrades. The fixture tenant retained its UID and profile list.
+
+## Agent plan for GPU reboot recovery
+
+Verify GPU preparation can reach host systemd after reboot without authorizing storage release. Keep CPU-only preparation isolated and check release pins.
+
+Reproduced the regression before the fix. Unit tests, vet, envtest and all three builds and test targets passed. Physical reboot with the packaged release remains pending.

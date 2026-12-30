@@ -219,7 +219,8 @@ func (r *HostReconciler) preparationJob(n *core.Node, name string, devices []dis
 	}
 	return &batch.Job{ObjectMeta: m.ObjectMeta{Name: name, Namespace: r.Namespace, OwnerReferences: []m.OwnerReference{*ref}},
 		Spec: batch.JobSpec{BackoffLimit: ptr.To(int32(0)), ActiveDeadlineSeconds: ptr.To(deadline), Template: core.PodTemplateSpec{Spec: core.PodSpec{
-			HostPID: release != "", NodeSelector: selector, NodeName: n.Name, RestartPolicy: core.RestartPolicyNever, AutomountServiceAccountToken: ptr.To(false),
+			// GPU handoff and storage release both use nsenter targeting host PID 1.
+			HostPID: len(devices) > 0 || release != "", NodeSelector: selector, NodeName: n.Name, RestartPolicy: core.RestartPolicyNever, AutomountServiceAccountToken: ptr.To(false),
 			Containers: []core.Container{c}, Volumes: []core.Volume{{Name: "host", VolumeSource: core.VolumeSource{HostPath: &core.HostPathVolumeSource{Path: "/", Type: ptr.To(core.HostPathDirectory)}}}},
 		}}}}
 }

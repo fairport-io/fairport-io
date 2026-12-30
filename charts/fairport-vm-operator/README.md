@@ -147,8 +147,9 @@ kubectl label node "$WORKER" \
 kubectl get fpvmhost "$WORKER" -w
 ```
 
-Keep the node cordoned until Prepared. Only release Jobs use the host PID
-namespace to enter the host mount namespace. The Job verifies the LV and
+Keep the node cordoned until Prepared. GPU preparation and storage release
+Jobs use the host PID namespace. Only the protected release label authorizes
+storage conversion. The release Job verifies the LV and
 mount, unmounts without force, removes its fstab entry and empty mountpoint, overwrites the full
 LV and reads it back before removal. It renames the empty VG to `fp_vm`.
 The controller waits for OpenEBS to report capacity and consumes the release

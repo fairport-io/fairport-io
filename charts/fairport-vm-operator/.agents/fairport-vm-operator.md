@@ -142,3 +142,9 @@ App and chart builds, unit tests, envtest and packaged upgrade checks passed. A 
 Run the hook with the controller image and remove the separate kubectl image. Verify the packaged chart and repeat the isolated upgrade tests.
 
 Chart tests verified the image override and command. Kubernetes events confirmed all three local upgrade Jobs ran the operator image. Temporary permissions and test resources were removed.
+
+## Agent plan for GPU reboot recovery
+
+Verify GPU preparation can reach host systemd after reboot without authorizing storage release. Keep CPU-only preparation isolated and check release pins.
+
+Reproduced the regression before the fix. Unit tests, vet, envtest and all three builds and test targets passed. Physical reboot with the packaged release remains pending.
