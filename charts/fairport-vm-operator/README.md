@@ -7,8 +7,7 @@ pod creation. The deployment runs unprivileged but can provision PVs and launch
 privileged worker helpers. Treat its image and service account as administrator
 assets. The tenant role includes access to Secrets in that namespace.
 
-Upgrade the VMTenant CRD before installing 0.6.0. Only trusted administrators
-may write VMTenants. The controller can create namespaces and RoleBindings,
+Only trusted administrators may write VMTenants. The controller can create namespaces and RoleBindings,
 with explicit bind permission scoped to its tenant ClusterRole. It checks
 the namespace UID and exact subject. Existing release-managed grants remain
 with Helm. A matching pre-existing binding named after the release or
@@ -256,8 +255,15 @@ values:
 ```
 
 Helm installs CRDs from `crds/` on initial install even if the standalone
-controller is disabled. Review CRD changes and apply them separately before
-upgrading. Finish deleting all managed VMs before disabling or uninstalling
+controller is disabled. Starting with chart 0.6.1, enabled upgrades run a
+pre-upgrade Job that dry-runs the packaged schemas against the API server
+before applying them. Its separate service account can only get and patch
+the named VM CRDs. A missing CRD or rejected patch blocks the upgrade.
+Inspect the failure and retry after correcting it. Patches apply individually
+and Helm rollback does not revert CRD changes. Review schema compatibility
+before upgrading. Override `fairport-vm-operator.kubectlImage` for a local mirror.
+
+Finish deleting all managed VMs before disabling or uninstalling
 the operator. Never remove an enrolled tenant's RoleBinding before cleanup.
 Logical overwrite cannot sanitize remapped SSD blocks or backups. Host
 administrators can access unlocked disks. No production hardware has been

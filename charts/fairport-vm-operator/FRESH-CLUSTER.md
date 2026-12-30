@@ -59,7 +59,7 @@ Keep the operator disabled globally unless deploying it.
   The controller creates the namespace and binds its existing ServiceAccount.
 - Leave existing externally managed objects out of these maps. Never remove a
   tenant, profile, binding or class until its VMs and disk finalizers are gone.
-  Apply updated CRDs before upgrading an existing release.
+  Enabled chart upgrades validate and patch existing VM CRDs before rollout.
 
 ## Remaining deployment checks
 

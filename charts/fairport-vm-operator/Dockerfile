@@ -50,3 +50,15 @@ RUN set -eu; \
     if helm template check . --set fairport-vm-operator.enabled=true --api-versions compute.fp.ai/v1alpha1 >/tmp/legacy 2>&1; then exit 1; fi; \
     grep -q 'Legacy VM API detected' /tmp/legacy
 RUN sh test-storage.sh
+RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
+    helm template check "$chart" --is-upgrade > /tmp/disabled-upgrade; \
+    if grep -q 'pre-upgrade' /tmp/packaged /tmp/disabled-upgrade; then exit 1; fi; \
+    helm template check "$chart" --is-upgrade --set fairport-vm-operator.enabled=true \
+      --show-only templates/crd-upgrade.yaml > /tmp/upgrade; \
+    grep -Fq 'verbs: [get, patch]' /tmp/upgrade; \
+    grep -q -- '--dry-run=server' /tmp/upgrade; \
+    test "$(grep -c 'pre-upgrade' /tmp/upgrade)" = 5; \
+    for file in crds/*.yaml; do \
+      grep -Fq "  ${file##*/}:" /tmp/upgrade; \
+      grep -Fxq "      - $(sed -n 's/^  name: //p' "$file")" /tmp/upgrade; \
+    done
