@@ -5,6 +5,7 @@ import (
 	"github.com/fairport-io/fairport-io/apps/fairport-vm-operator/internal/controller"
 	"github.com/fairport-io/fairport-io/apps/fairport-vm-operator/internal/discovery"
 	core "k8s.io/api/core/v1"
+	extensions "k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset/typed/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgo "k8s.io/client-go/kubernetes/scheme"
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
@@ -23,6 +24,11 @@ func main() {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "discover" {
 		must(discovery.Run())
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "upgrade-crds" {
+		crds := extensions.NewForConfigOrDie(ctrl.GetConfigOrDie()).CustomResourceDefinitions()
+		must(upgradeCRDs(ctrl.SetupSignalHandler(), crds, os.DirFS("/crds")))
 		return
 	}
 	ctrl.SetLogger(zap.New())

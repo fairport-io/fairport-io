@@ -82,4 +82,4 @@ Unit tests, vet, envtest and all three build/test targets passed. A disposable A
 ## Agent plan for CRD upgrades
 Pin the operator chart with automatic CRD upgrades and verify the platform package remains opt-in.
 
-Platform build and release enablement tests passed with operator chart 0.6.1 and controller image 0.6.0.
+Platform build and opt-in tests passed with operator chart and image 0.6.1.

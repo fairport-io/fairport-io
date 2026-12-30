@@ -191,3 +191,9 @@ Go vet, unit tests, envtest and all three build and test targets passed. A dispo
 Create a dedicated namespace and scoped operator binding per tenant. Publish readiness, refuse unrelated namespaces, retain access through VM finalization, and test retries and upgrades. Keep shared namespaces and service accounts intact.
 
 Unit tests, vet, envtest and all three build/test targets passed. A disposable API server verified enrollment and retirement using the rendered service account permissions. No live rollout.
+
+## Agent plan for CRD upgrades
+
+Add a one-shot upgrade-crds command to the operator image. Validate all packaged schemas with server dry runs and reuse the validated patches with resource version checks. Test refusal and retry without controller permissions.
+
+Unit tests, vet, envtest and the image build passed. A temporary Helm release used the operator binary for invalid, successful and repeated upgrades. The fixture tenant retained its UID and profile list.

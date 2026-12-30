@@ -71,26 +71,15 @@ spec:
       volumes:
         - name: crds
           configMap: {name: {{ $name }}}
-      # Validate the whole set before writing. Client-side apply can patch Helm-owned fields.
-      {{- range $stage := list "initContainers" "containers" }}
-      {{ $stage }}:
-        - name: {{ if eq $stage "initContainers" }}validate{{ else }}apply{{ end }}
-          image: {{ $op.kubectlImage | quote }}
+      containers:
+        - name: upgrade-crds
+          image: {{ $op.image | quote }}
           imagePullPolicy: {{ $op.imagePullPolicy }}
-          command: [kubectl]
-          args:
-            - apply
-            - --field-manager=fairport-crd-upgrade
-            {{- if eq $stage "initContainers" }}
-            - --dry-run=server
-            {{- end }}
-            - -f
-            - /crds
+          command: ["/manager", "upgrade-crds"]
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
             - {name: crds, mountPath: /crds, readOnly: true}
-      {{- end }}
 {{- end }}

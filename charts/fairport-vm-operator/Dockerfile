@@ -53,10 +53,11 @@ RUN sh test-storage.sh
 RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
     helm template check "$chart" --is-upgrade > /tmp/disabled-upgrade; \
     if grep -q 'pre-upgrade' /tmp/packaged /tmp/disabled-upgrade; then exit 1; fi; \
-    helm template check "$chart" --is-upgrade --set fairport-vm-operator.enabled=true \
+    helm template check "$chart" --is-upgrade --set fairport-vm-operator.enabled=true,fairport-vm-operator.image=example/operator:test \
       --show-only templates/crd-upgrade.yaml > /tmp/upgrade; \
     grep -Fq 'verbs: [get, patch]' /tmp/upgrade; \
-    grep -q -- '--dry-run=server' /tmp/upgrade; \
+    grep -Fq 'command: ["/manager", "upgrade-crds"]' /tmp/upgrade; \
+    grep -Fq 'image: "example/operator:test"' /tmp/upgrade; \
     test "$(grep -c 'pre-upgrade' /tmp/upgrade)" = 5; \
     for file in crds/*.yaml; do \
       grep -Fq "  ${file##*/}:" /tmp/upgrade; \

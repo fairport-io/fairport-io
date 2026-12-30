@@ -256,12 +256,14 @@ values:
 
 Helm installs CRDs from `crds/` on initial install even if the standalone
 controller is disabled. Starting with chart 0.6.1, enabled upgrades run a
-pre-upgrade Job that dry-runs the packaged schemas against the API server
-before applying them. Its separate service account can only get and patch
+pre-upgrade Job using the same operator image. The `/manager upgrade-crds`
+command dry-runs all packaged schemas against the API server before patching
+them. It rejects version removal and changes made since validation.
+Its separate service account can only get and patch
 the named VM CRDs. A missing CRD or rejected patch blocks the upgrade.
 Inspect the failure and retry after correcting it. Patches apply individually
 and Helm rollback does not revert CRD changes. Review schema compatibility
-before upgrading. Override `fairport-vm-operator.kubectlImage` for a local mirror.
+before upgrading.
 
 Finish deleting all managed VMs before disabling or uninstalling
 the operator. Never remove an enrolled tenant's RoleBinding before cleanup.
