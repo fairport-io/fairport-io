@@ -1,7 +1,7 @@
 # Fairport VM operator
 
 Operator-only alpha. The Go controller uses controller-runtime and the KubeVirt API.
-The [chart](../../charts/fairport-vm-operator) installs four CRDs. Individual VMs
+The [chart](../../charts/fairport-vm-operator) installs five CRDs. Individual VMs
 are Kubernetes objects. See the [fresh-cluster checklist](../../charts/fairport-vm-operator/FRESH-CLUSTER.md)
 for worker preparation, image requirements and the unattended acceptance test.
 
@@ -12,6 +12,7 @@ for worker preparation, image requirements and the unattended acceptance test.
 | FairportVMHost (fpvmhost) | Cluster | Read-only inventory owned by the Kubernetes Node |
 | VMProfile | Cluster | Approved image URL and digest, placement constraints and resource ceilings |
 | VMTenant | Cluster | Name equals the enrolled namespace, profile allowlist and frontend policy |
+| TenantNetwork | Cluster | Operator-owned, immutable reservation for 16 dual-plane RoCE VLANs |
 | FairportVM (fpvm) | Namespace | One guest, bootstrap Secret reference, overrides and desired state |
 
 Create VMTenant first and wait for `kubectl wait vmtenant/example-tenant --for=condition=Ready --timeout=2m`
@@ -56,7 +57,7 @@ and a Python-capable sidecar shim. The operator creates an immutable, VM-owned
 ConfigMap from a fixed script. Keep write access to these ConfigMaps and direct
 KubeVirt VM creation restricted to administrators. The tenant API accepts no
 hook code. Qualify NUMA, firmware, GPU drivers and performance on each host
-type. RDMA and hardware attestation remain unsupported.
+type. Hardware attestation remains unsupported. See the [RoCE requirements](../../charts/fairport-vm-operator/README.md#tenant-roce-networks) before enabling RDMA.
 
 ## Confidential CPU launch
 

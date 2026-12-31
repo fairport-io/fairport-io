@@ -163,6 +163,10 @@ func assess(n *core.Node, inv api.Inventory, allowed []kv.PciHostDevice, now tim
 			s.Fabric++
 		default:
 			if d.Driver == "vfio-pci" {
+				if n.Labels[protected+"rdma"] == "true" && d.Role == "ethernetVF" && d.Isolated && d.Group != "" && d.Resource == "" && !groups[d.Group] {
+					groups[d.Group] = true
+					continue
+				}
 				s.Reason = "UnverifiedVFIO"
 			}
 			continue
@@ -221,6 +225,17 @@ func (a *run) eligible(n *core.Node) (bool, error) {
 	if managed && (!a.Discovery || n.Labels[enrollment] != "true" || n.Labels["fairport.io/vm"] == "true" || n.Labels[prepared] != preparationID(n)) {
 		return false, nil
 	}
+	if a.p.Rails != nil {
+		if !managed || !a.Discovery || n.Labels[protected+"rdma"] != "true" {
+			return false, nil
+		}
+		for i := range ports {
+			count := n.Status.Allocatable[core.ResourceName(resourceName(i))]
+			if count.Value() != 1 {
+				return false, nil
+			}
+		}
+	}
 	if !managed && (hw == nil || !a.Discovery) {
 		return true, nil
 	}
@@ -231,6 +246,17 @@ func (a *run) eligible(n *core.Node) (bool, error) {
 	s := h.Status
 	if !m.IsControlledBy(h, n) || s.NodeUID != string(n.UID) || !s.Ready || !fresh(s, time.Now()) || int64(s.GPUs) != a.p.GPUs || hw != nil && s.Fabric != hw.FabricCount {
 		return false, nil
+	}
+	if a.p.Rails != nil {
+		count := 0
+		for _, d := range s.Devices {
+			if d.Role == "ethernetVF" && d.Driver == "vfio-pci" && d.Isolated {
+				count++
+			}
+		}
+		if count != ports {
+			return false, nil
+		}
 	}
 	if managed {
 		if a.s.DiskID == "" {

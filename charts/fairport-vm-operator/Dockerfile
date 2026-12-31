@@ -12,7 +12,7 @@ RUN helm lint . && helm template check . --include-crds > /tmp/default && ! grep
 RUN helm template check . --set fairport-vm-operator.enabled=true > /tmp/on && grep -q '^kind: Deployment' /tmp/on
 RUN helm template check ./fairport-vm-operator-*.tgz --include-crds --namespace fp-vm-system \
       --set fairport-vm-operator.enabled=true > /tmp/packaged && \
-    test "$(grep -c '^kind: CustomResourceDefinition$' /tmp/packaged)" = 4 && \
+    test "$(grep -c '^kind: CustomResourceDefinition$' /tmp/packaged)" = 5 && \
     grep -q '^kind: DaemonSet$' /tmp/packaged && \
     grep -q 'automountServiceAccountToken: false' /tmp/packaged && \
     grep -q '^kind: Deployment$' /tmp/packaged && \
@@ -46,7 +46,7 @@ RUN set -eu; \
     grep -Fq 'fairport.ai.node-restriction.kubernetes.io/vm-host, operator: In, values: ["true"]' /tmp/packaged; \
     grep -Fq 'resources: [lvmnodes]' /tmp/packaged; grep -Fq 'resources: [replicasets]' /tmp/packaged; \
     grep -Fq 'verbs: [list, patch]' /tmp/packaged; \
-    test "$(grep -c 'group: compute.fairport.ai$' /tmp/packaged)" = 4; \
+    test "$(grep -c 'group: compute.fairport.ai$' /tmp/packaged)" = 5; \
     if helm template check . --set fairport-vm-operator.enabled=true --api-versions compute.fp.ai/v1alpha1 >/tmp/legacy 2>&1; then exit 1; fi; \
     grep -q 'Legacy VM API detected' /tmp/legacy
 RUN sh test-storage.sh
@@ -55,6 +55,9 @@ RUN set -eu; chart=$(echo ./fairport-vm-operator-*.tgz); \
     if grep -q 'pre-upgrade' /tmp/packaged /tmp/disabled-upgrade; then exit 1; fi; \
     helm template check "$chart" --is-upgrade --set fairport-vm-operator.enabled=true,fairport-vm-operator.image=example/operator:test \
       --show-only templates/crd-upgrade.yaml > /tmp/upgrade; \
+    helm template check "$chart" --is-upgrade --set fairport-vm-operator.enabled=true --show-only templates/network-crd.yaml > /tmp/first-upgrade; \
+    grep -Fq 'name: tenantnetworks.compute.fairport.ai' /tmp/first-upgrade; \
+    grep -Fq 'helm.sh/resource-policy: keep' /tmp/first-upgrade; \
     grep -Fq 'verbs: [get, patch]' /tmp/upgrade; \
     grep -Fq 'command: ["/manager", "upgrade-crds"]' /tmp/upgrade; \
     grep -Fq 'image: "example/operator:test"' /tmp/upgrade; \

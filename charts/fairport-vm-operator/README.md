@@ -208,6 +208,41 @@ For CPU-only environments that disallow UID 0 containers, set
 `fairport-vm-operator.discovery.enabled=false`. This disables automated preparation and
 GPU discovery. Use only manually qualified CPU workers in that mode.
 
+## Tenant RoCE networks
+
+By default VMs have just the Cilium frontend. To enable the optional backend
+set `fairport-vm-operator.rdmaVLANRange` to an inclusive range reserved for
+this cluster across every switch. Start at a positive multiple of 20.
+Keep the pool stable. Incomplete trailing blocks stay unused.
+
+On each enrolled worker configure Multus, SR-IOV CNI and one isolated
+VFIO Ethernet VF per port. Use the same physical order on all workers.
+The device plugin must advertise exactly one of each resource from
+`fairport.ai/be0a`, `fairport.ai/be0b` through `fairport.ai/be7b`.
+Verify ACS, IOMMU groups, MTU 9000 and switch isolation before applying
+the administrative label `fairport.ai.node-restriction.kubernetes.io/rdma=true`.
+Keep physical functions on the host. Restrict Node, Pod, KubeVirt,
+attachment and network object writes to the infrastructure operators.
+
+Create a new VMTenant with `spec.rdma: true` and an approved accelerator
+profile. The operator allocates the lowest available block with one atomic
+TenantNetwork create. For every 20 IDs, plane A takes offsets
+1–8 and plane B takes 11–18 in card order. The other IDs stay reserved.
+VFs have spoof checking enabled and trust disabled.
+Each guest requests all 16 resources directly. No injector webhook is needed.
+Cloud-init matches each interface by MAC and configures separate IPv4 /24s
+for the two planes. Reserve the corresponding subnets inside 10.128.0.0/12 for backend use. No backend gateway is installed.
+Each tenant supports up to 254 guest addresses per port.
+
+Use `kubectl get tenantnetworks` and `kubectl get vmtenant NAME -o yaml`
+to inspect the allocation. Adding another VM to the same tenant keeps all
+16 VLANs. Stopping or deleting individual guests keeps the reservation.
+Delete the VMTenant explicitly after the guests are removed to release it.
+Keep the network finalizer intact and fence unreachable hosts before
+removing launcher pods. Verify the hardware VLAN, trust and spoof state
+on each PF, positive and negative traffic tests, and GPUDirect on the fabric
+before customer use. Cilium policies govern the frontend only.
+
 ## Install a disposable CPU guest
 
 From the repository root, review the example files and select a qualified worker.
@@ -257,7 +292,9 @@ values:
 
 Helm installs CRDs from `crds/` on initial install even if the standalone
 controller is disabled. Starting with chart 0.6.1, enabled upgrades run a
-pre-upgrade Job using the same operator image. The `/manager upgrade-crds`
+pre-upgrade Job using the same operator image. Starting with 0.7.0 a
+preceding hook installs the TenantNetwork CRD if missing and retains it
+across upgrades. The `/manager upgrade-crds`
 command dry-runs all packaged schemas against the API server before patching
 them. It rejects version removal and changes made since validation.
 Its separate service account can only get and patch

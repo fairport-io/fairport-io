@@ -22,7 +22,7 @@ func Candidates(inv api.Inventory) ([]Device, error) {
 	addresses := map[string]bool{}
 	for _, d := range inv.Devices {
 		if d.Role != "gpu" && d.Role != "fabric" {
-			if d.Driver == "vfio-pci" {
+			if d.Driver == "vfio-pci" && !(d.Role == "ethernetVF" && d.Isolated && d.Group != "") {
 				return nil, fmt.Errorf("unidentified VFIO device")
 			}
 			continue

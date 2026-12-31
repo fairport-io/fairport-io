@@ -57,7 +57,7 @@ func main() {
 		must(err)
 		must(ctrl.NewControllerManagedBy(mgr).For(&core.Node{}).Complete(&controller.HostReconciler{Client: c, Namespace: ns, DaemonSet: ds, Image: image, AppArmor: profile, Pods: k.Pods(ns)}))
 	}
-	tenant := &controller.TenantReconciler{Client: c, Namespace: ns, Release: os.Getenv("RELEASE_NAME"), ServiceAccount: os.Getenv("SERVICE_ACCOUNT")}
+	tenant := &controller.TenantReconciler{Client: c, Namespace: ns, Release: os.Getenv("RELEASE_NAME"), ServiceAccount: os.Getenv("SERVICE_ACCOUNT"), VLANRange: os.Getenv("RDMA_VLAN_RANGE")}
 	if tenant.Release == "" || tenant.ServiceAccount == "" {
 		panic("require RELEASE_NAME and SERVICE_ACCOUNT")
 	}

@@ -68,7 +68,10 @@ func Scan(sys string) (api.Inventory, error) {
 			_, vf := os.Lstat(path + "/physfn")
 			_, net := os.Stat(path + "/net")
 			vfs, _ := filepath.Glob(path + "/virtfn*")
-			d.Isolated = !unsafe && err == nil && len(peers) == 1 && peers[0].Name() == e.Name() && os.IsNotExist(vf) && os.IsNotExist(net) && len(vfs) == 0
+			if class == "0x020000" && vf == nil && read(path+"/physfn/vendor") == read(path+"/vendor") && read(path+"/physfn/class") == class {
+				d.Role = "ethernetVF"
+			}
+			d.Isolated = !unsafe && err == nil && len(peers) == 1 && peers[0].Name() == e.Name() && (os.IsNotExist(vf) || d.Role == "ethernetVF") && os.IsNotExist(net) && len(vfs) == 0
 		}
 		inv.Devices = append(inv.Devices, d)
 	}

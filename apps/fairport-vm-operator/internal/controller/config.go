@@ -22,6 +22,7 @@ const finalizer = "compute.fairport.ai/storage"
 const pool = "fp-vm-lvm"
 
 type plan struct {
+	Rails          *rails `json:",omitempty"`
 	LaunchProvider string `json:",omitempty"`
 	Dedicated      bool
 	api.TemplateSpec

@@ -154,3 +154,17 @@ Reproduced the regression before the fix. Unit tests, vet, envtest and all three
 Write the full source image without initializing unused capacity on fresh encrypted disks. Verify image holes, release pins and guest filesystem growth.
 
 Both chart builds and tests passed, including opt-in rendering. Verified the image and dependency pins match operator 0.6.3.
+
+## Agent plan for tenant RoCE rails
+
+Allocate 16 distinct VLANs atomically per opted-in tenant. Use independent VFIO
+resources per port and tenant-scoped Multus definitions. Verify lifecycle,
+collision handling, VF isolation and unchanged frontend-only guests. Check
+generated schemas, operator tests and release packaging.
+
+Operator tests, envtest, vet and all three build and test targets passed.
+The live candidate allocated independent blocks, reclaimed a free block
+and kept the original allocation when adding a second guest. Verified
+hardware tags, spoof checks, trust settings and jumbo isolation on the test
+fabric. No paired GPU workload ran after handoff. The packaged upgrade
+remains to be rolled out.

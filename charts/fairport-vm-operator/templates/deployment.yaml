@@ -42,6 +42,8 @@ spec:
               value: |
 {{ .Files.Get "worker/fp-virt" | indent 16 }}
 {{- end }}
+            - name: RDMA_VLAN_RANGE
+              value: {{ $op.rdmaVLANRange | quote }}
             - name: RELEASE_NAME
               value: {{ .Release.Name | quote }}
             - name: SERVICE_ACCOUNT

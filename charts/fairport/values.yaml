@@ -251,7 +251,7 @@ helmfile:
     namespace: fp-vm-system
     createNamespace: true
     chart: oci://ghcr.io/fairport-io/charts/fairport-vm-operator
-    version: 0.6.3
+    version: 0.7.0
     atomic: true
     wait: true
     needs: [ "kubevirt/kubevirt", "openebs/openebs" ]

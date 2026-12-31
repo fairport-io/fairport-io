@@ -134,6 +134,9 @@ func (a *run) render(on bool) *kv.VirtualMachine {
 			},
 		}}}
 	spec := &vm.Spec.Template.Spec
+	if a.p.Rails != nil {
+		a.p.Rails.attach(spec, mac)
+	}
 	if a.internet {
 		spec.DNSPolicy = core.DNSNone
 		spec.DNSConfig = &core.PodDNSConfig{Nameservers: []string{"1.1.1.1", "8.8.8.8"}}
@@ -187,6 +190,7 @@ func (a *run) machine(on bool) error {
 	vm := a.render(on)
 	expected := vm.Spec.Template.Spec.Domain.LaunchSecurity
 	target := *vm.Spec.RunStrategy
+	want := vm.Spec.Template.Spec.DeepCopy()
 	features := vm.Spec.Template.Spec.Domain.CPU.Features
 	// Start only after the immutable domain hook is bound to this VM's UID.
 	if a.needsHook() {
@@ -198,6 +202,9 @@ func (a *run) machine(on bool) error {
 	t := vm.Spec.Template
 	if t == nil || len(t.Spec.Volumes) != 2 || t.Spec.Volumes[0].PersistentVolumeClaim == nil || t.Spec.Volumes[0].PersistentVolumeClaim.ClaimName != a.id() || t.Spec.NodeSelector[hostLabel] != a.s.NodeName {
 		return fmt.Errorf("unexpected guest disk or placement")
+	}
+	if on && a.p.Rails != nil && !matchingRails(&t.Spec, want) {
+		return fmt.Errorf("guest rail configuration changed")
 	}
 	if on && !reflect.DeepEqual(t.Spec.Domain.LaunchSecurity, expected) {
 		return fmt.Errorf("unexpected guest launch security")

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ const tenantOwner = "compute.fairport.ai/tenant"
 
 type TenantReconciler struct {
 	client.Client
-	Namespace, Release, ServiceAccount string
+	Namespace, Release, ServiceAccount, VLANRange string
 }
 
 func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -36,12 +37,12 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if controllerutil.AddFinalizer(t, tenantOwner) {
 		return ctrl.Result{}, r.Update(ctx, t)
 	}
-	previous := t.Status.NamespaceUID
+	previous := t.DeepCopy().Status
 	condition := m.Condition{Type: "Ready", Status: m.ConditionTrue, Reason: "Enrolled", Message: "Tenant access is ready", ObservedGeneration: t.Generation}
 	if err := r.enroll(ctx, t); err != nil {
 		condition.Status, condition.Reason, condition.Message = m.ConditionFalse, "Blocked", err.Error()
 	}
-	if meta.SetStatusCondition(&t.Status.Conditions, condition) || previous != t.Status.NamespaceUID {
+	if meta.SetStatusCondition(&t.Status.Conditions, condition) || !reflect.DeepEqual(previous, t.Status) {
 		if err := r.Status().Update(ctx, t); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -91,6 +92,15 @@ func (r *TenantReconciler) enroll(ctx context.Context, t *api.VMTenant) error {
 		return fmt.Errorf("conflicting tenant RoleBinding")
 	}
 	t.Status.NamespaceUID = string(ns.UID)
+	if t.Spec.RDMA {
+		if id != string(t.UID) {
+			return fmt.Errorf("RDMA requires an operator-owned namespace")
+		}
+		return r.network(ctx, t)
+	}
+	if t.Status.Network != "" {
+		return fmt.Errorf("remove the tenant to release its network")
+	}
 	return nil
 }
 
@@ -109,6 +119,13 @@ func (r *TenantReconciler) retire(ctx context.Context, t *api.VMTenant) (ctrl.Re
 			}
 		}
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	}
+	if t.Spec.RDMA || t.Status.Network != "" {
+		if err := r.releaseNetwork(ctx, t); err == pending {
+			return ctrl.Result{RequeueAfter: 3 * time.Second}, nil
+		} else if err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	grant := &rbac.RoleBinding{}
 	err := r.Get(ctx, client.ObjectKey{Namespace: t.Name, Name: r.Release}, grant)
