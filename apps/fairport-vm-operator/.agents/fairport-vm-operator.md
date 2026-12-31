@@ -203,3 +203,9 @@ Unit tests, vet, envtest and the image build passed. A temporary Helm release us
 Verify GPU preparation can reach host systemd after reboot without authorizing storage release. Keep CPU-only preparation isolated and check release pins.
 
 Reproduced the regression before the fix. Unit tests, vet, envtest and all three builds and test targets passed. Physical reboot with the packaged release remains pending.
+
+## Agent plan for encrypted imports
+
+Write the full source image without initializing unused capacity on fresh encrypted disks. Verify image holes, release pins and guest filesystem growth.
+
+Go tests, vet, envtest and all three builds and test targets passed. QEMU wrote image holes and preserved a marker beyond the image. Two disposable imports used the exact candidate script with the previous controller. Both grew the root filesystem on reused extents with distinct keys and passed guest, isolation and verified erasure checks. The new release has not been deployed.
