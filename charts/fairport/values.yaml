@@ -10,10 +10,20 @@ fairport:
     env: []
     # - name: HELMFILE_FLAGS
     #   value: "--debug"
-    affinity: {}
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: node-role.kubernetes.io/control-plane
+                  operator: Exists
     resources: {}
     nodeSelector: {}
-    tolerations: []
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
   operator:
     enabled: true
     name: fairport-operator
