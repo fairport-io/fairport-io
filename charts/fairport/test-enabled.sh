@@ -20,6 +20,15 @@ cat > "$test_dir/templates/check.yaml" <<'EOF'
 {{- $runtime := "" -}}
 {{- range splitList "\n---\n" (.Files.Get "rendered.yaml") -}}
 {{- $document := fromYaml . -}}
+{{- if eq $document.kind "StatefulSet" -}}
+{{- $pod := $document.spec.template.spec -}}
+{{- $role := "node-role.kubernetes.io/control-plane" -}}
+{{- $pref := first $pod.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution -}}
+{{- if or $pod.nodeSelector $pod.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution (ne (first $pref.preference.matchExpressions).key $role) -}}
+{{- fail "installer must prefer the control plane and allow workers" -}}
+{{- end -}}
+{{- if not (has (dict "key" $role "operator" "Exists" "effect" "NoSchedule") $pod.tolerations) -}}{{ fail "missing control-plane toleration" }}{{- end -}}
+{{- end -}}
 {{- if and (eq $document.kind "ConfigMap") (eq $document.metadata.name "fairport-installer") -}}
 {{- $runtime = index $document.data "helmfile.yaml" -}}
 {{- end -}}
