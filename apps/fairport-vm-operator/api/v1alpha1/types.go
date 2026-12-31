@@ -12,7 +12,7 @@ import (
 var GroupVersion = schema.GroupVersion{Group: "compute.fairport.ai", Version: "v1alpha1"}
 
 func AddToScheme(s *runtime.Scheme) {
-	s.AddKnownTypes(GroupVersion, &FairportVM{}, &FairportVMList{}, &VMProfile{}, &VMProfileList{}, &VMTenant{}, &VMTenantList{}, &FairportVMHost{}, &FairportVMHostList{})
+	s.AddKnownTypes(GroupVersion, &FairportVM{}, &FairportVMList{}, &VMProfile{}, &VMProfileList{}, &VMTenant{}, &VMTenantList{}, &TenantNetwork{}, &TenantNetworkList{}, &FairportVMHost{}, &FairportVMHostList{})
 	meta.AddToGroupVersion(s, GroupVersion)
 }
 
@@ -150,6 +150,8 @@ type VMProfileList struct {
 	Items         []VMProfile `json:"items"`
 }
 type TenantSpec struct {
+	// Attach an operator-allocated dual-plane RoCE network to every guest.
+	RDMA bool `json:"rdma,omitempty"`
 	// Include all site-owned public and management routes before enabling internet.
 	InternetAccess bool     `json:"internetAccess,omitempty"`
 	ExcludedCIDRs  []string `json:"excludedCIDRs,omitempty"`
@@ -158,6 +160,9 @@ type TenantSpec struct {
 }
 
 type TenantStatus struct {
+	Network      string           `json:"network,omitempty"`
+	NetworkUID   string           `json:"networkUID,omitempty"`
+	Hosts        map[string]int32 `json:"hosts,omitempty"`
 	NamespaceUID string           `json:"namespaceUID,omitempty"`
 	Conditions   []meta.Condition `json:"conditions,omitempty"`
 }
@@ -179,4 +184,32 @@ type VMTenantList struct {
 	meta.TypeMeta `json:",inline"`
 	meta.ListMeta `json:"metadata,omitempty"`
 	Items         []VMTenant `json:"items"`
+}
+
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Network ownership and VLAN block are immutable"
+type TenantNetworkSpec struct {
+	Tenant    string `json:"tenant"`
+	TenantUID string `json:"tenantUID"`
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=4077
+	// +kubebuilder:validation:XValidation:rule="self % 20 == 1",message="Expected first tag of a dual-plane block"
+	FirstVLAN int32 `json:"firstVLAN"`
+}
+
+// TenantNetwork reserves 16 distinct VLANs on eight dual-port adapters.
+// +kubebuilder:object:root=true
+// +kubebuilder:resource:scope=Cluster
+// +kubebuilder:printcolumn:name="Tenant",type=string,JSONPath=".spec.tenant"
+// +kubebuilder:printcolumn:name="FirstVLAN",type=integer,JSONPath=".spec.firstVLAN"
+type TenantNetwork struct {
+	meta.TypeMeta   `json:",inline"`
+	meta.ObjectMeta `json:"metadata,omitempty"`
+	Spec            TenantNetworkSpec `json:"spec"`
+}
+
+// +kubebuilder:object:root=true
+type TenantNetworkList struct {
+	meta.TypeMeta `json:",inline"`
+	meta.ListMeta `json:"metadata,omitempty"`
+	Items         []TenantNetwork `json:"items"`
 }

@@ -39,10 +39,23 @@ func TestScan(t *testing.T) {
 	if len(inv.Devices) != 3 || inv.Devices[0].Selector != "ABCD:CDEF" || !inv.Devices[0].Isolated || inv.Devices[0].Role != "gpu" || inv.Devices[1].Role != "fabric" || inv.Devices[2].Role != "network" || len(inv.RDMA) != 1 {
 		t.Fatal(inv)
 	}
+	vf := root + "/bus/pci/devices/network"
+	pf := root + "/physical"
+	must(os.Mkdir(pf, 0755))
+	must(os.Symlink(pf, vf+"/physfn"))
+	write(vf+"/class", "0x020000")
+	write(pf+"/class", "0x020000")
+	write(pf+"/vendor", "0xabcd")
+	inv, err = Scan(root)
+	must(err)
+	if d := inv.Devices[2]; d.Role != "ethernetVF" || !d.Isolated {
+		t.Fatal(d)
+	}
+	must(os.Mkdir(root+"/groups/network/devices/peer", 0755))
 	must(os.Mkdir(root+"/groups/gpu/devices/peer", 0755))
 	inv, err = Scan(root)
 	must(err)
-	if inv.Devices[0].Isolated {
+	if inv.Devices[0].Isolated || inv.Devices[2].Isolated {
 		t.Fatal("shared IOMMU group accepted")
 	}
 }

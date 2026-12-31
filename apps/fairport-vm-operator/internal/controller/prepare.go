@@ -226,7 +226,7 @@ func (r *HostReconciler) preparationJob(n *core.Node, name string, devices []dis
 }
 
 func (r *HostReconciler) prepare(ctx context.Context, n *core.Node, s *api.HostStatus, k *kv.KubeVirt) (string, error) {
-	if s.Reason == "InvalidInventory" || !fresh(*s, time.Now()) || n.Status.NodeInfo.BootID == "" || n.Labels[hostLabel] != n.Name || n.Labels["kubernetes.io/os"] != "linux" {
+	if s.Reason == "InvalidInventory" || s.Reason == "UnverifiedVFIO" || !fresh(*s, time.Now()) || n.Status.NodeInfo.BootID == "" || n.Labels[hostLabel] != n.Name || n.Labels["kubernetes.io/os"] != "linux" {
 		return "WaitingForWorker", nil
 	}
 	for _, key := range []string{"node-role.kubernetes.io/control-plane", "node-role.kubernetes.io/master", "node-role.kubernetes.io/etcd"} {

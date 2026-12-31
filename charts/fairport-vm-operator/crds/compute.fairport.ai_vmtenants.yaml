@@ -41,6 +41,8 @@ spec:
                 type: array
               internetAccess:
                 type: boolean
+              rdma:
+                type: boolean
             required:
             - allowedProfiles
             type: object
@@ -82,7 +84,16 @@ spec:
                   - type
                   type: object
                 type: array
+              hosts:
+                additionalProperties:
+                  format: int32
+                  type: integer
+                type: object
               namespaceUID:
+                type: string
+              network:
+                type: string
+              networkUID:
                 type: string
             type: object
         required:

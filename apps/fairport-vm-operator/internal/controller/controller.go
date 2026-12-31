@@ -213,6 +213,11 @@ func (a *run) step() error {
 	if err != nil {
 		return err
 	}
+	if t.Spec.RDMA {
+		if err := a.loadRails(t); err != nil {
+			return err
+		}
+	}
 	secret := &core.Secret{}
 	if err = a.Get(a.ctx, client.ObjectKey{Namespace: v.Namespace, Name: a.p.Secret}, secret); err != nil {
 		return err

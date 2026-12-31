@@ -53,6 +53,19 @@ func TestHostEligibility(t *testing.T) {
 	if assess(n, inv, allowed, now).Ready {
 		t.Fatal("accepted ambiguous VFIO selector")
 	}
+	vf := &inv.Devices[1]
+	vf.Role, vf.Isolated, vf.Group, vf.Selector = "ethernetVF", true, "2", "CAFE:BEEF"
+	if assess(n, inv, allowed, now).Ready {
+		t.Fatal("accepted VF without protected enrollment")
+	}
+	n.Labels[protected+"rdma"] = "true"
+	if !assess(n, inv, allowed, now).Ready {
+		t.Fatal("rejected isolated VF")
+	}
+	vf.Group = "1"
+	if assess(n, inv, allowed, now).Ready {
+		t.Fatal("shared group accepted")
+	}
 }
 
 func TestHostReportSource(t *testing.T) {

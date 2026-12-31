@@ -64,7 +64,7 @@ func TestLifecycle(t *testing.T) {
 		dir = "../../../../charts/fairport-vm-operator/crds"
 	}
 	env := envtest.Environment{CRDDirectoryPaths: []string{dir}, ErrorIfCRDPathMissing: true, CRDs: []*ext.CustomResourceDefinition{
-		stub("cilium.io", "v2", "CiliumNetworkPolicy", "ciliumnetworkpolicies"), stub("kubevirt.io", "v1", "VirtualMachine", "virtualmachines"), stub("kubevirt.io", "v1", "VirtualMachineInstance", "virtualmachineinstances")}}
+		stub("k8s.cni.cncf.io", "v1", "NetworkAttachmentDefinition", "network-attachment-definitions"), stub("cilium.io", "v2", "CiliumNetworkPolicy", "ciliumnetworkpolicies"), stub("kubevirt.io", "v1", "VirtualMachine", "virtualmachines"), stub("kubevirt.io", "v1", "VirtualMachineInstance", "virtualmachineinstances")}}
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -87,6 +87,7 @@ func TestLifecycle(t *testing.T) {
 	for _, ns := range []string{"kubevirt", "ops"} {
 		must(c.Create(ctx, &core.Namespace{ObjectMeta: m.ObjectMeta{Name: ns}}))
 	}
+	t.Run("tenant networks", func(t *testing.T) { testNetworks(t, real) })
 	ns := "example-tenant"
 	tenants := TenantReconciler{Client: real, Namespace: "ops", Release: "manager", ServiceAccount: "custom"}
 	tenant := &api.VMTenant{}
