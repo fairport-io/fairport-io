@@ -148,3 +148,9 @@ Chart tests verified the image override and command. Kubernetes events confirmed
 Verify GPU preparation can reach host systemd after reboot without authorizing storage release. Keep CPU-only preparation isolated and check release pins.
 
 Reproduced the regression before the fix. Unit tests, vet, envtest and all three builds and test targets passed. Physical reboot with the packaged release remains pending.
+
+## Agent plan for encrypted imports
+
+Write the full source image without initializing unused capacity on fresh encrypted disks. Verify image holes, release pins and guest filesystem growth.
+
+Both chart builds and tests passed, including opt-in rendering. Verified the image and dependency pins match operator 0.6.3.

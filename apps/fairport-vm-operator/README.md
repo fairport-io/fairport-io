@@ -108,7 +108,10 @@ Use a dedicated cluster and follow the [install guide](../../charts/fairport-vm-
 Each allocation gets a fresh immutable 32-byte key in the operator namespace.
 OpenEBS owns the raw encrypted PVC. The tenant receives a UID-bound block
 claim backed by a local decrypted device. The unprivileged importer verifies the
-image digest in memory. A worker Deployment reopens the device after a restart.
+image digest in memory and writes every sector of the source image, including
+zeros. Space beyond the image is left untouched. Reading it through the new
+LUKS mapping can return arbitrary bytes until the guest writes there.
+A worker Deployment reopens the device after a restart.
 Only the privileged format and unlock containers mount the key.
 
 ```sh

@@ -68,6 +68,12 @@ func TestDefaults(t *testing.T) {
 		if key != (action == "format" || action == "open" || action == "erase") || *pod.AutomountServiceAccountToken {
 			t.Fatal(action)
 		}
+		if action == "import" {
+			script := pod.Containers[0].Command[2]
+			if strings.Contains(script, "/dev/zero") || !strings.Contains(script, "-S 0 ubuntu.img /dev/target") {
+				t.Fatal("import must write image holes without zeroing the entire disk")
+			}
+		}
 		if action == "import" || action == "resize" {
 			if !*pod.Containers[0].SecurityContext.RunAsNonRoot {
 				t.Fatal(action)
